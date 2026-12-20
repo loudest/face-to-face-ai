@@ -1,0 +1,24 @@
+# Dependencies
+node_modules/
+
+# Python virtual environment for local mlx-audio Metal TTS
+.venv-mlx/
+__pycache__/
+*.pyc
+
+# Build & local runtime outputs
+dist/
+.run/
+logs/
+*.log
+
+# Local env & secrets
+.env
+.env.*
+!.env.example
+
+# OS & editor files
+.DS_Store
+.vscode/
+.idea/
+*.swp
