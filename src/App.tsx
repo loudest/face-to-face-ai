@@ -386,6 +386,9 @@ function loadPersistedSettings(): PipelineSettings {
     if (needsAnnaZonosDesignMigration || !zonosDesignByPersona.anna) {
       zonosDesignByPersona.anna = getDefaultZonosVoiceDesignForPersona('anna');
     }
+    if (!zonosDesignByPersona.kiara) {
+      zonosDesignByPersona.kiara = getDefaultZonosVoiceDesignForPersona('kiara');
+    }
 
     const allowedLlmModels = new Set<string>(LLM_MODELS.map((m) => m.id));
     const rawLlmModelId =
@@ -439,6 +442,7 @@ function loadPersistedSettings(): PipelineSettings {
           sarah: getDefaultZonosVoiceDesignForPersona('sarah'),
           mark: getDefaultZonosVoiceDesignForPersona('mark'),
           anna: getDefaultZonosVoiceDesignForPersona('anna'),
+          kiara: getDefaultZonosVoiceDesignForPersona('kiara'),
         },
         studioAudioMastering: DEFAULT_SETTINGS.studioAudioMastering,
         inputMode: normalizeRestrictedHostInputMode(parsed.inputMode),

@@ -75,6 +75,22 @@ export const PERSONA_PORTRAIT_CONFIGS: Record<string, PortraitLandmarkConfig> = 
     roundOh: 0.068,
     basePath: '/avatars/anna',
   },
+  kiara: {
+    leftEye: [0.4257, 0.6611],
+    rightEye: [0.5762, 0.6611],
+    mouth: [0.4995, 0.5065],
+    faceCenter: [0.501, 0.5838],
+    chinY: 0.4121,
+    shoulderY: 0.298,
+    dropAa: 0.0178,
+    dropOh: 0.015,
+    dropEe: 0.0047,
+    upperDropAa: -0.0007,
+    upperDropOh: 0.0018,
+    upperDropEe: 0.0006,
+    roundOh: 0.068,
+    basePath: '/avatars/kiara',
+  },
 };
 
 export interface PhotorealAnimationParams {

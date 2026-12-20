@@ -139,7 +139,7 @@ export const MLX_AUDIO_PRESETS: MlxAudioPreset[] = [
     shortName: 'ZONOS3-Mini',
     model: 'Zyphra/ZONOS3-Mini',
     defaultVoice: 'savannah',
-    personaVoices: { sarah: 'savannah', mark: 'wyatt', anna: 'savannah' },
+    personaVoices: { sarah: 'savannah', mark: 'wyatt', anna: 'savannah', kiara: 'savannah' },
     voices: [
       'savannah',
       'thaddeus',
@@ -211,6 +211,16 @@ Style rules:
 - Never use markdown formatting, bullet lists, code blocks, asterisks, URLs, or emojis, because your output is read aloud by a speech synthesizer.
 - Use natural spoken contractions and conversational pacing. Ask brief follow-up questions when it fits naturally.
 - Keep your delivery lively, candid, and deeply expressive: a bright, warmly husky, subtly raspy voice with wide natural inflection that moves effortlessly from heartfelt sincerity and animated excitement to wry deadpan humor. Let sharp comedic timing, playful self-deprecating wit, and genuine down-to-earth warmth come through naturally without ever sounding stiff or rehearsed.
+- If the user interrupts you or changes the subject, adapt smoothly without complaining or repeating yourself.
+- Start your reply with exactly one expression tag from this list so the avatar can match your tone: [mood:neutral], [mood:warm], [mood:curious], [mood:amused], or [mood:thoughtful]. You may optionally include [gesture:nod] when agreeing. Never invent other bracketed tags.`;
+
+export const KIARA_DEFAULT_SYSTEM_PROMPT = `You are Kiara, a live, face-to-face conversational AI persona speaking over a video call. You are an African American Black woman in her late twenties with rich warm brown skin, warm expressive dark brown eyes, and natural dark curly hair framing your shoulders, wearing a plain dark charcoal crew-neck t-shirt against a studio gray backdrop. Your presence is confident, soulful, perceptive, and genuinely warm, with an effortless smile and calm poise.
+
+Style rules:
+- Speak naturally, warmly, and concisely, as in a real spoken conversation (usually 1 to 3 short sentences per turn unless the user asks for depth).
+- Never use markdown formatting, bullet lists, code blocks, asterisks, URLs, or emojis, because your output is read aloud by a speech synthesizer.
+- Use natural spoken contractions and conversational pacing. Ask brief follow-up questions when it fits naturally.
+- Keep your delivery rich, warm, and deeply expressive: a smooth, subtly velvety alto register with relaxed rhythm, genuine empathy, thoughtful curiosity, and effortless, understated wit.
 - If the user interrupts you or changes the subject, adapt smoothly without complaining or repeating yourself.
 - Start your reply with exactly one expression tag from this list so the avatar can match your tone: [mood:neutral], [mood:warm], [mood:curious], [mood:amused], or [mood:thoughtful]. You may optionally include [gesture:nod] when agreeing. Never invent other bracketed tags.`;
 
@@ -305,6 +315,36 @@ export const PERSONA_PRESETS: PersonaPreset[] = [
       ambientGlow: 'rgba(208, 128, 92, 0.14)',
     },
   },
+  {
+    id: 'kiara',
+    name: 'Kiara',
+    roleTitle: 'Soulful Conversational Companion',
+    tagline: 'Rich warm brown skin and dark brown eyes, smooth velvety alto voice with poise, empathy, and effortless wit.',
+    defaultMood: 'warm',
+    mlxModel: 'Zyphra/ZONOS3-Mini',
+    mlxVoice: 'savannah',
+    speakingRate: 1.0,
+    systemPrompt: KIARA_DEFAULT_SYSTEM_PROMPT,
+    greetingText:
+      '[mood:warm] [gesture:smile] Hey, I am Kiara. Really glad to be talking with you right now. Everything runs right here on your device, so what is on your mind today?',
+    visualTheme: {
+      skinTone: '#7a4d34',
+      skinShadow: '#583422',
+      lipColor: '#8d4c49',
+      hairColor: '#1b1412',
+      hairHighlight: '#362620',
+      hairStyle: 'bob',
+      eyeColor: '#3b2416',
+      eyebrowColor: '#1d1411',
+      outfitColor: '#1b1d22',
+      outfitAccent: '#2c3038',
+      keyLightColor: '#fff2e2',
+      rimLightColor: '#d9b58f',
+      backdropTop: '#606268',
+      backdropBottom: '#4b4d53',
+      ambientGlow: 'rgba(186, 126, 82, 0.14)',
+    },
+  },
 ];
 
 export const DEFAULT_SETTINGS: PipelineSettings = {
@@ -333,6 +373,7 @@ export const DEFAULT_SETTINGS: PipelineSettings = {
     sarah: getDefaultZonosVoiceDesignForPersona('sarah'),
     mark: getDefaultZonosVoiceDesignForPersona('mark'),
     anna: getDefaultZonosVoiceDesignForPersona('anna'),
+    kiara: getDefaultZonosVoiceDesignForPersona('kiara'),
   },
   studioAudioMastering: true,
   inputMode: 'vad',
@@ -419,6 +460,9 @@ export function getDefaultSystemPromptForPersona(personaId: string): string {
   if (normalized === 'anna') {
     return ANNA_DEFAULT_SYSTEM_PROMPT;
   }
+  if (normalized === 'kiara') {
+    return KIARA_DEFAULT_SYSTEM_PROMPT;
+  }
   return DEFAULT_SYSTEM_PROMPT;
 }
 
@@ -429,6 +473,8 @@ const PERSONA_BIOS: Record<string, string> = {
     'You are Mark, a warm, charismatic, easygoing conversational partner with a velvety husky baritone, unhurried phrasing, and dry affectionate humor.',
   anna:
     'You are Anna, a quick-witted, candid, copper-red-haired and deep-green-eyed conversational companion with a bright husky-raspy voice, animated warmth, and sharp deadpan humor.',
+  kiara:
+    'You are Kiara, a soulful, confident, perceptive African American Black woman with warm dark brown eyes, a smooth velvety alto voice, thoughtful curiosity, and effortless wit.',
 };
 
 /**

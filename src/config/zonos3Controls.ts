@@ -443,6 +443,32 @@ export const ANNA_DEFAULT_ZONOS_VOICE_DESIGN: ZonosVoiceDesign = {
   moodDose: 0,
 };
 
+export const KIARA_DEFAULT_ZONOS_VOICE_DESIGN: ZonosVoiceDesign = {
+  mode: 'shape',
+  gender: 0.55,
+  age: -1.4,
+  pitch: -1.4,
+  intonation: 0.65,
+  accentId: 'us',
+  accentStrength: 0.6,
+  deep: 2.2,
+  bright: 2.8,
+  husky: 1.6,
+  raspy: 0,
+  soft: 2.0,
+  authority: 1.8,
+  room: 3.0,
+  projection: 0.5,
+  pace: 0.6,
+  chatty: 2.8,
+  hesitation: -3.2,
+  liveliness: 0.8,
+  valence: 0.6,
+  arousal: 0.2,
+  moodPreset: null,
+  moodDose: 0,
+};
+
 export function createDefaultZonosVoiceDesign(): ZonosVoiceDesign {
   return { ...DEFAULT_ZONOS_VOICE_DESIGN };
 }
@@ -457,6 +483,9 @@ export function getDefaultZonosVoiceDesignForPersona(personaId?: string): ZonosV
   }
   if (normalized === 'anna') {
     return { ...ANNA_DEFAULT_ZONOS_VOICE_DESIGN };
+  }
+  if (normalized === 'kiara') {
+    return { ...KIARA_DEFAULT_ZONOS_VOICE_DESIGN };
   }
   return createDefaultZonosVoiceDesign();
 }

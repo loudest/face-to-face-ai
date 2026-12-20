@@ -49,6 +49,15 @@ const PERSONA_VOICE_PREFERENCES: Record<
     preferredLangs: ['en-gb', 'en-ie', 'en-au', 'en-us', 'en'],
     pitch: 1.04,
   },
+  kiara: {
+    patterns: [
+      /\b(samantha|ava|zoe|allison|nicky|victoria|susan|tessa|moira)\b/i,
+      /google us english/i,
+      /siri.*(female|voice 4|voice 1)/i,
+    ],
+    preferredLangs: ['en-us', 'en-gb', 'en'],
+    pitch: 0.98,
+  },
 };
 
 /**
@@ -70,9 +79,9 @@ export function setBrowserAudioSessionType(
   }
 }
 
-function resolvePersonaKey(personaId?: string, voice?: string): 'sarah' | 'mark' | 'anna' {
+function resolvePersonaKey(personaId?: string, voice?: string): 'sarah' | 'mark' | 'anna' | 'kiara' {
   const pid = (personaId ?? '').trim().toLowerCase();
-  if (pid === 'mark' || pid === 'anna' || pid === 'sarah') {
+  if (pid === 'mark' || pid === 'anna' || pid === 'sarah' || pid === 'kiara') {
     return pid;
   }
   const v = (voice ?? '').trim().toLowerCase();

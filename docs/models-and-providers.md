@@ -105,5 +105,6 @@ Located in `src/providers/vision/MediaPipePresenceProvider.ts` (disabled by defa
 | **Sarah** (`sarah`) | Warm Conversational Companion | `warm` | `savannah` | `0.80x` | Warm key (`#fff4ea`), cool blue rim (`#b7d4ff`), bob hair, blue eyes |
 | **Mark** (`mark`) | Grounded Conversational Partner | `warm` | `wyatt` | `1.00x` | Crisp key (`#eef4ff`), blue rim (`#8cbcff`), sleek hair, steel-blue eyes |
 | **Anna** (`anna`) | Quick-Witted Conversational Companion | `warm` | `savannah` | `1.00x` | Warm key (`#fff3e8`), emerald rim (`#c4e0cf`), copper-red waves, deep green eyes |
+| **Kiara** (`kiara`) | Soulful Conversational Companion | `warm` | `savannah` | `1.00x` | Warm key (`#fff2e2`), amber rim (`#d9b58f`), natural dark curls, dark brown eyes |
 
 `buildActiveSystemPrompt()` prepends strict in-character grounding rules to every LLM request so models always speak in first person as Sarah, Mark, or Anna, follow spoken-dialogue rules (1-3 short sentences, no markdown/lists/URLs/emojis, leading `[mood:*]` tag), and never self-identify as underlying model families.

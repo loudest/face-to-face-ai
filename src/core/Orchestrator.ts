@@ -460,6 +460,7 @@ export class ConversationOrchestrator {
               sarah: getDefaultZonosVoiceDesignForPersona('sarah'),
               mark: getDefaultZonosVoiceDesignForPersona('mark'),
               anna: getDefaultZonosVoiceDesignForPersona('anna'),
+              kiara: getDefaultZonosVoiceDesignForPersona('kiara'),
             },
           }
         : {}),
@@ -1290,6 +1291,7 @@ export class ConversationOrchestrator {
               sarah: getDefaultZonosVoiceDesignForPersona('sarah'),
               mark: getDefaultZonosVoiceDesignForPersona('mark'),
               anna: getDefaultZonosVoiceDesignForPersona('anna'),
+              kiara: getDefaultZonosVoiceDesignForPersona('kiara'),
             },
           }
         : {}),

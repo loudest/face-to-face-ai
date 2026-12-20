@@ -2151,8 +2151,14 @@ describe('ZonosWebGPUTTSProvider (100% In-Browser WebGPU)', () => {
     expect(getDefaultMlxVoiceForPersona('sarah', 'Zyphra/ZONOS3-Mini')).toBe('savannah');
     expect(getDefaultMlxVoiceForPersona('mark', 'Zyphra/ZONOS3-Mini')).toBe('wyatt');
     expect(getDefaultMlxVoiceForPersona('anna', 'Zyphra/ZONOS3-Mini')).toBe('savannah');
-    expect(PERSONA_PRESETS.map((p) => p.id)).toEqual(['sarah', 'mark', 'anna']);
+    expect(getDefaultMlxVoiceForPersona('kiara', 'Zyphra/ZONOS3-Mini')).toBe('savannah');
+    expect(PERSONA_PRESETS.map((p) => p.id)).toEqual(['sarah', 'mark', 'anna', 'kiara']);
     expect(PERSONA_PORTRAIT_CONFIGS.anna?.basePath).toBe('/avatars/anna');
+    expect(PERSONA_PORTRAIT_CONFIGS.kiara?.basePath).toBe('/avatars/kiara');
+    const kiara = getPersonaById('kiara');
+    expect(kiara.speakingRate).toBe(1.0);
+    expect(kiara.systemPrompt).toMatch(/African American Black woman/i);
+    expect(kiara.systemPrompt).toMatch(/brown eyes/i);
     const anna = getPersonaById('anna');
     expect(anna.speakingRate).toBe(1.0);
     expect(anna.systemPrompt).toMatch(/copper-red|red/i);
@@ -2729,12 +2735,13 @@ describe('AssetPreloader phased page-asset preloading', () => {
     resetAssetPreloadCacheForTesting();
 
     const plan = buildPageAssetPreloadPlan('anna', { includeRuntimeAssets: true });
-    expect(plan.immediateImages).toHaveLength(8); // 6 Anna keyframes + Sarah/Mark neutral
+    expect(plan.immediateImages).toHaveLength(9); // 6 Anna keyframes + Sarah/Mark/Kiara neutral
     expect(plan.immediateImages).toContain('/avatars/anna/neutral.jpg?v=7');
     expect(plan.immediateImages).toContain('/avatars/anna/viseme_oh.jpg?v=7');
     expect(plan.immediateImages).toContain('/avatars/sarah/neutral.jpg?v=7');
     expect(plan.immediateImages).toContain('/avatars/mark/neutral.jpg?v=7');
-    expect(plan.deferredImages).toHaveLength(10); // 5 remaining frames each for Sarah and Mark
+    expect(plan.immediateImages).toContain('/avatars/kiara/neutral.jpg?v=7');
+    expect(plan.deferredImages).toHaveLength(15); // 5 remaining frames each for Sarah, Mark, and Kiara
     expect(plan.runtimeAssets).toEqual([...STATIC_ML_PRELOAD_URLS]);
 
     const litePlan = buildPageAssetPreloadPlan('sarah', { includeRuntimeAssets: false });
@@ -2762,8 +2769,8 @@ describe('AssetPreloader phased page-asset preloading', () => {
     });
 
     const idleIdx = order.indexOf('idle');
-    expect(idleIdx).toBe(8); // All 8 immediate images finish before idle phase
-    expect(loadedImages).toHaveLength(18);
+    expect(idleIdx).toBe(9); // All 9 immediate images finish before idle phase
+    expect(loadedImages).toHaveLength(24);
     expect(fetchedAssets).toHaveLength(STATIC_ML_PRELOAD_URLS.length);
 
     // Second invocation for another persona skips every already-preloaded URL
@@ -2780,7 +2787,7 @@ describe('AssetPreloader phased page-asset preloading', () => {
         return () => {};
       },
     });
-    expect(loadedImages).toHaveLength(18);
+    expect(loadedImages).toHaveLength(24);
     expect(fetchedAssets).toHaveLength(STATIC_ML_PRELOAD_URLS.length);
   });
 });
