@@ -30,6 +30,7 @@ import {
   isIOSDevice,
   isLocalWhisperDisabled,
   isSileroVadDisabled,
+  isZonosWebGpuDisabled,
   normalizeVoiceInputModeForPlatform,
 } from './PlatformProfile';
 import {
@@ -187,14 +188,16 @@ function createInitialProgress(settings: PipelineSettings): Record<ModelKey, Mod
       device: settings.sttEngine === 'whisper' ? settings.sttDevice : 'browser',
     },
     tts:
-      settings.ttsEngine === 'webspeech'
+      isZonosWebGpuDisabled() || settings.ttsEngine === 'webspeech'
         ? {
             modelKey: 'tts',
             label: 'On-Device Web Speech (Mobile Safe)',
             modelId: 'on-device-speech-synthesis',
             status: 'idle',
             progress: 0,
-            message: 'Waiting to initialize on device (0 MB VRAM)',
+            message: isZonosWebGpuDisabled()
+              ? 'ZONOS3-Mini disabled on iOS; using On-Device Web Speech (0 MB VRAM)'
+              : 'Waiting to initialize on device (0 MB VRAM)',
             device: 'browser',
           }
         : {
@@ -435,11 +438,13 @@ export class ConversationOrchestrator {
           ? false
           : initialSettings.bargeInEnabled,
       ttsEngine:
-        !this.hasInjectedTTS && restrictedPatch
-          ? restrictedPatch.ttsEngine
-          : initialSettings.ttsEngine === 'webspeech'
-            ? 'webspeech'
-            : 'zonos-webgpu',
+        !this.hasInjectedTTS && isZonosWebGpuDisabled()
+          ? 'webspeech'
+          : !this.hasInjectedTTS && restrictedPatch
+            ? restrictedPatch.ttsEngine
+            : initialSettings.ttsEngine === 'webspeech'
+              ? 'webspeech'
+              : 'zonos-webgpu',
       ...(!this.hasInjectedTTS && restrictedPatch
         ? {
             mlxAudioBaseUrl: '',
@@ -689,9 +694,11 @@ export class ConversationOrchestrator {
   ): Promise<void> {
     if (settingsOverride) {
       const nextTtsEngine =
-        (settingsOverride.ttsEngine ?? this.settings.ttsEngine) === 'webspeech'
+        !this.hasInjectedTTS && isZonosWebGpuDisabled()
           ? 'webspeech'
-          : 'zonos-webgpu';
+          : (settingsOverride.ttsEngine ?? this.settings.ttsEngine) === 'webspeech'
+            ? 'webspeech'
+            : 'zonos-webgpu';
       const rawSttEngine = settingsOverride.sttEngine ?? this.settings.sttEngine;
       const nextSttEngine =
         !this.hasInjectedSTT && isLocalWhisperDisabled() ? 'webspeech' : rawSttEngine;
@@ -729,6 +736,9 @@ export class ConversationOrchestrator {
           this.stt.dispose().catch(() => {}),
           options?.skipPreDisposeTts ? Promise.resolve() : this.resetTtsState(),
         ]);
+        if (isConstrainedMobileBrowser()) {
+          await new Promise<void>((r) => setTimeout(r, 150));
+        }
       }
       if (seq !== this.bootstrapSeq) return;
 
@@ -900,7 +910,7 @@ export class ConversationOrchestrator {
   }
 
   private createTTSProvider(settings: PipelineSettings): ITTSProvider {
-    if (settings.ttsEngine === 'webspeech') {
+    if (isZonosWebGpuDisabled() || settings.ttsEngine === 'webspeech') {
       return new WebSpeechTTSProvider();
     }
     return new ZonosWebGPUTTSProvider({
@@ -930,6 +940,9 @@ export class ConversationOrchestrator {
 
   private async ensureTTSProvider(): Promise<void> {
     if (this.hasInjectedTTS) return;
+    if (isZonosWebGpuDisabled() && this.settings.ttsEngine !== 'webspeech') {
+      this.settings.ttsEngine = 'webspeech';
+    }
     if (this.settings.ttsEngine === 'webspeech') {
       if (this.tts instanceof WebSpeechTTSProvider) {
         return;
@@ -1192,11 +1205,13 @@ export class ConversationOrchestrator {
           ? false
           : next.bargeInEnabled,
       ttsEngine:
-        !this.hasInjectedTTS && restrictedPatch
-          ? restrictedPatch.ttsEngine
-          : next.ttsEngine === 'webspeech'
-            ? 'webspeech'
-            : 'zonos-webgpu',
+        !this.hasInjectedTTS && isZonosWebGpuDisabled()
+          ? 'webspeech'
+          : !this.hasInjectedTTS && restrictedPatch
+            ? restrictedPatch.ttsEngine
+            : next.ttsEngine === 'webspeech'
+              ? 'webspeech'
+              : 'zonos-webgpu',
       ...(!this.hasInjectedTTS && restrictedPatch
         ? {
             mlxAudioBaseUrl: '',

@@ -45,6 +45,7 @@ import {
   isIOSDevice,
   isLocalWhisperDisabled,
   isSileroVadDisabled,
+  isZonosWebGpuDisabled,
 } from '../core/PlatformProfile';
 import { getHostFeatureFlags } from '../core/FeatureFlags';
 import {
@@ -221,7 +222,8 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
   const effectiveAbliteratedEnabled = abliteratedFeatureAllowed && draftCustomGemma4Enabled;
   const whisperDisabled = isLocalWhisperDisabled();
   const vadDisabled = isSileroVadDisabled();
-  const isWebSpeechTts = settings.ttsEngine === 'webspeech';
+  const zonosDisabled = isZonosWebGpuDisabled();
+  const isWebSpeechTts = zonosDisabled || settings.ttsEngine === 'webspeech';
   const activeMlxPreset = getMlxPresetByModel(draftMlxModel);
   const webGpuBlocked =
     diagnostics !== null &&
@@ -265,7 +267,11 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
       ollamaModel: draftOllamaModel,
       lmStudioBaseUrl: draftLmStudioUrl,
       lmStudioModel: draftLmStudioModel,
-      ttsEngine: settings.ttsEngine === 'webspeech' ? 'webspeech' : 'zonos-webgpu',
+      ttsEngine: zonosDisabled
+        ? 'webspeech'
+        : settings.ttsEngine === 'webspeech'
+          ? 'webspeech'
+          : 'zonos-webgpu',
       mlxAudioBaseUrl: '',
       mlxAudioModel: activeMlxPreset.model,
       mlxAudioVoice: draftMlxVoice,
@@ -386,7 +392,9 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
           label: 'On-Device Web Speech (Mobile Safe)',
           modelId: `on-device-speech-synthesis (${persona.name})`,
           device: 'browser',
-          message: 'Ready on device (0 MB VRAM)',
+          message: zonosDisabled
+            ? 'ZONOS3-Mini disabled on iOS; using On-Device Web Speech (0 MB VRAM)'
+            : 'Ready on device (0 MB VRAM)',
           cached: true,
         };
       }
@@ -938,9 +946,11 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
               <span>Voice Synthesis (TTS)</span>
             </span>
             <span className="settings-section-toggle-meta">
-              {isWebSpeechTts
-                ? 'Web Speech'
-                : draftMlxVoice || getDefaultMlxVoiceForPersona(persona.id, activeMlxPreset.model)}
+              {zonosDisabled
+                ? 'Web Speech (iOS Safe)'
+                : isWebSpeechTts
+                  ? 'Web Speech'
+                  : draftMlxVoice || getDefaultMlxVoiceForPersona(persona.id, activeMlxPreset.model)}
               {' · '}
               {expandedSections.tts ? 'Hide' : 'Show'}
             </span>
@@ -953,20 +963,31 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
                 <select
                   id="set-tts-engine"
                   className="field-select"
-                  value={settings.ttsEngine}
-                  onChange={(e) =>
+                  disabled={zonosDisabled}
+                  value={zonosDisabled ? 'webspeech' : settings.ttsEngine}
+                  onChange={(e) => {
+                    if (zonosDisabled) return;
                     update({
                       ttsEngine:
                         e.target.value === 'webspeech' ? 'webspeech' : 'zonos-webgpu',
-                    })
-                  }
+                    });
+                  }}
                 >
-                  <option value="zonos-webgpu">ZONOS3-Mini (In-Browser WebGPU, ~920 MB)</option>
+                  {!zonosDisabled && (
+                    <option value="zonos-webgpu">ZONOS3-Mini (In-Browser WebGPU, ~920 MB)</option>
+                  )}
                   <option value="webspeech">
-                    On-Device Web Speech (Mobile / iOS Safe, 0 MB VRAM)
+                    {zonosDisabled
+                      ? 'On-Device Web Speech (iOS Default, 0 MB VRAM)'
+                      : 'On-Device Web Speech (Mobile / iOS Safe, 0 MB VRAM)'}
                   </option>
                 </select>
-                {isWebSpeechTts ? (
+                {zonosDisabled ? (
+                  <div style={{ fontSize: '11px', color: 'var(--text-muted)', lineHeight: 1.35 }}>
+                    ZONOS3-Mini WebGPU (~920 MB) is disabled on iOS so WebLLM stays safely below
+                    WebKit tab memory limits. On-Device Web Speech (0 MB VRAM) is used automatically.
+                  </div>
+                ) : isWebSpeechTts ? (
                   <div style={{ fontSize: '11px', color: 'var(--text-muted)', lineHeight: 1.35 }}>
                     Uses your device&apos;s built-in on-device speech voices with zero GPU memory
                     usage so iPhone Safari and Chrome stay safely below iOS tab memory limits.

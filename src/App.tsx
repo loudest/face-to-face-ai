@@ -41,6 +41,7 @@ import {
   isIOSDevice,
   isLocalWhisperDisabled,
   isSileroVadDisabled,
+  isZonosWebGpuDisabled,
   normalizeVoiceInputModeForPlatform,
 } from './core/PlatformProfile';
 import {
@@ -446,8 +447,9 @@ function loadPersistedSettings(): PipelineSettings {
         needsMobileSafeMigration || needsSttWebGpuMigration
           ? baseDefaults.sttDevice
           : (parsed.sttDevice ?? baseDefaults.sttDevice),
-      ttsEngine:
-        needsMobileSafeMigration || needsMobileSafeTtsMigration || !isSupportedTtsEngine
+      ttsEngine: isZonosWebGpuDisabled()
+        ? 'webspeech'
+        : needsMobileSafeMigration || needsMobileSafeTtsMigration || !isSupportedTtsEngine
           ? baseDefaults.ttsEngine
           : (parsed.ttsEngine as PipelineSettings['ttsEngine']),
       mlxAudioBaseUrl: '',
@@ -671,6 +673,7 @@ export const App: React.FC = () => {
         ...next,
         llmEngine: localEndpointsAllowed ? next.llmEngine : 'webllm',
         sttEngine: isLocalWhisperDisabled() ? 'webspeech' : next.sttEngine,
+        ttsEngine: isZonosWebGpuDisabled() ? 'webspeech' : next.ttsEngine,
         inputMode: normalizeVoiceInputModeForPlatform(next.inputMode),
         bargeInEnabled: isSileroVadDisabled() ? false : next.bargeInEnabled,
       };

@@ -14,6 +14,7 @@ import type {
 import type { CustomGemma4ModelConfig, LLMModelDescriptor, LLMModelId } from '../../core/types';
 import {
   MOBILE_DEFAULT_LLM_MODEL_ID,
+  MOBILE_LARGE_WEBLLM_CONTEXT_WINDOW_SIZE,
   MOBILE_WEBLLM_CONTEXT_WINDOW_SIZE,
   isConstrainedMobileBrowser,
   isWebLLMModelCompatibleWithIOS,
@@ -431,14 +432,20 @@ export function selectWebLLMCacheConfig(
 
 /**
  * Caps KV cache context length on mobile/iOS devices to avoid WebGPU unified memory OOMs.
+ * Uses a tighter 1024-token KV cache for larger (>=1B / Qwen3.5 / abliterated) models
+ * (matching cs1k prefill_chunk_size = 1024) and 1536 tokens for compact SmolLM2-360M.
  * Explicitly clears sliding_window_size (-1) so WebLLM never throws WindowSizeConfigurationError.
  */
 export function buildWebLLMMobileChatOptions(
   mobileMode: boolean = isConstrainedMobileBrowser(),
+  modelId?: string,
 ): ChatOptions | undefined {
   if (!mobileMode) return undefined;
+  const isLargerMobileModel = Boolean(modelId && !/^SmolLM2-360M/i.test(modelId));
   return {
-    context_window_size: MOBILE_WEBLLM_CONTEXT_WINDOW_SIZE,
+    context_window_size: isLargerMobileModel
+      ? MOBILE_LARGE_WEBLLM_CONTEXT_WINDOW_SIZE
+      : MOBILE_WEBLLM_CONTEXT_WINDOW_SIZE,
     sliding_window_size: -1,
   };
 }
@@ -577,13 +584,16 @@ export class WebLLMProvider implements ILLMProvider {
       return;
     }
 
+    const mobileMode = isConstrainedMobileBrowser();
     if (this.engine) {
       await this.dispose();
+      if (mobileMode) {
+        // Give WebKit's GPU process a brief settle window to reclaim freed Metal buffers
+        await new Promise<void>((r) => setTimeout(r, 150));
+      }
     }
 
     this._isReady = false;
-    const mobileMode = isConstrainedMobileBrowser();
-    const chatOpts = buildWebLLMMobileChatOptions(mobileMode);
 
     config.onProgress?.({
       modelKey: 'llm',
@@ -650,6 +660,9 @@ export class WebLLMProvider implements ILLMProvider {
         mobileMode,
         extraModelRecords: customRecords,
       });
+      const chatOpts = buildWebLLMMobileChatOptions(mobileMode, resolvedBaseModelId);
+      const effectiveMobileContextWindow =
+        chatOpts?.context_window_size ?? MOBILE_WEBLLM_CONTEXT_WINDOW_SIZE;
 
       const loadWithConfig = async (appConfig: AppConfig): Promise<MLCEngineInterface> => {
         const worker = this.spawnWorker();
@@ -709,6 +722,13 @@ export class WebLLMProvider implements ILLMProvider {
         // Only fall back to Browser Cache Storage on genuine OPFS storage/permission errors
         // (such as Private Browsing SecurityError), never on HTTP 404 or WebGPU failures.
         if (primaryConfig.cacheBackend === 'opfs' && shouldFallbackFromOpfsToCache(primaryErr)) {
+          if (this.worker) {
+            this.worker.terminate();
+            this.worker = null;
+          }
+          if (mobileMode) {
+            await new Promise<void>((r) => setTimeout(r, 150));
+          }
           config.onProgress?.({
             modelKey: 'llm',
             label: 'WebLLM Conversational Brain',
@@ -741,7 +761,7 @@ export class WebLLMProvider implements ILLMProvider {
         status: 'ready',
         progress: 1,
         message: mobileMode
-          ? `Ready on WebGPU (${MOBILE_WEBLLM_CONTEXT_WINDOW_SIZE} ctx mobile mode)`
+          ? `Ready on WebGPU (${effectiveMobileContextWindow} ctx mobile mode)`
           : customRequested
             ? `Custom MLC model ready on WebGPU`
             : 'Ready on WebGPU',

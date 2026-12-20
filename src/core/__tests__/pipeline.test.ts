@@ -70,6 +70,7 @@ import {
   MOBILE_DEFAULT_STT_DEVICE,
   MOBILE_DEFAULT_TTS_ENGINE,
   MOBILE_DEFAULT_WHISPER_MODEL_ID,
+  MOBILE_LARGE_WEBLLM_CONTEXT_WINDOW_SIZE,
   MOBILE_WEBLLM_CONTEXT_WINDOW_SIZE,
   getMobileSafeSettingsPatch,
   isConstrainedMobileBrowser,
@@ -77,6 +78,7 @@ import {
   isLocalWhisperDisabled,
   isSileroVadDisabled,
   isWebLLMModelCompatibleWithIOS,
+  isZonosWebGpuDisabled,
   normalizeVoiceInputModeForPlatform,
   supportsOpfsStreamingCache,
 } from '../PlatformProfile';
@@ -4635,6 +4637,96 @@ describe('Custom Abliterated Gemma 4 WebLLM model support', () => {
         });
       } else {
         delete (globalThis as { window?: unknown }).window;
+      }
+    }
+  });
+
+  it('hard-blocks ZONOS3-Mini WebGPU TTS on iOS, caps 1B mobile WebLLM KV cache to 1024 ctx, and gates OPFS on createWritable', async () => {
+    const iosNav = {
+      userAgent:
+        'Mozilla/5.0 (iPhone; CPU iPhone OS 18_3 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) CriOS/132.0 Mobile/15E148 Safari/604.1',
+      platform: 'iPhone',
+      maxTouchPoints: 5,
+    };
+    const desktopNav = {
+      userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 15_0) AppleWebKit/537.36 Chrome/131.0.0.0',
+      platform: 'MacIntel',
+      maxTouchPoints: 0,
+    };
+
+    expect(isZonosWebGpuDisabled(iosNav)).toBe(true);
+    expect(isZonosWebGpuDisabled(desktopNav)).toBe(false);
+
+    // 1B+ / abliterated models on mobile/iOS use tighter 1024-token KV cache matching cs1k prefill_chunk_size
+    expect(buildWebLLMMobileChatOptions(true, 'Llama-3.2-1B-Instruct-q4f16_1-MLC')).toEqual({
+      context_window_size: MOBILE_LARGE_WEBLLM_CONTEXT_WINDOW_SIZE,
+      sliding_window_size: -1,
+    });
+    expect(MOBILE_LARGE_WEBLLM_CONTEXT_WINDOW_SIZE).toBe(1024);
+    expect(buildWebLLMMobileChatOptions(true, MOBILE_DEFAULT_LLM_MODEL_ID)).toEqual({
+      context_window_size: MOBILE_WEBLLM_CONTEXT_WINDOW_SIZE,
+      sliding_window_size: -1,
+    });
+    expect(buildWebLLMMobileChatOptions(false, 'Llama-3.2-1B-Instruct-q4f16_1-MLC')).toBeUndefined();
+
+    // ZonosWebGPUTTSProvider.init() refuses to spawn WebGPU workers on iOS
+    const prevNav = globalThis.navigator;
+    const hadFsh = 'FileSystemFileHandle' in globalThis;
+    const prevFsh = (globalThis as { FileSystemFileHandle?: unknown }).FileSystemFileHandle;
+    try {
+      Object.defineProperty(globalThis, 'navigator', {
+        configurable: true,
+        value: {
+          ...iosNav,
+          storage: { getDirectory: vi.fn() },
+        },
+      });
+
+      const initSpy = vi.fn(async () => {});
+      const zonos = new ZonosWebGPUTTSProvider({
+        voice: 'savannah',
+        client: {
+          isReady: false,
+          init: initSpy,
+          localFetch: vi.fn(),
+          dispose: vi.fn(),
+        },
+      });
+      await expect(zonos.init({ device: 'webgpu' })).rejects.toThrow(
+        /ZONOS3-Mini WebGPU TTS.*disabled on iOS/i,
+      );
+      expect(initSpy).not.toHaveBeenCalled();
+      expect(zonos.isReady).toBe(false);
+
+      // OPFS streaming cache is disabled when FileSystemFileHandle lacks createWritable (iOS 17/18)
+      Object.defineProperty(globalThis, 'FileSystemFileHandle', {
+        configurable: true,
+        value: class FakeFshNoWritable {},
+      });
+      expect(supportsOpfsStreamingCache()).toBe(false);
+
+      // OPFS streaming cache is enabled when FileSystemFileHandle exposes createWritable (iOS 26 / desktop)
+      Object.defineProperty(globalThis, 'FileSystemFileHandle', {
+        configurable: true,
+        value: class FakeFshWithWritable {
+          createWritable() {
+            return Promise.resolve();
+          }
+        },
+      });
+      expect(supportsOpfsStreamingCache()).toBe(true);
+    } finally {
+      Object.defineProperty(globalThis, 'navigator', {
+        configurable: true,
+        value: prevNav,
+      });
+      if (hadFsh) {
+        Object.defineProperty(globalThis, 'FileSystemFileHandle', {
+          configurable: true,
+          value: prevFsh,
+        });
+      } else {
+        delete (globalThis as { FileSystemFileHandle?: unknown }).FileSystemFileHandle;
       }
     }
   });

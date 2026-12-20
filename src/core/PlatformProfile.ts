@@ -32,6 +32,7 @@ export const MOBILE_DEFAULT_TTS_ENGINE: TTSEngineType = 'webspeech';
 export const IOS_DEFAULT_STT_ENGINE: STTEngineType = 'webspeech';
 export const IOS_DEFAULT_INPUT_MODE: VoiceInputMode = 'ptt';
 export const MOBILE_WEBLLM_CONTEXT_WINDOW_SIZE = 1536;
+export const MOBILE_LARGE_WEBLLM_CONTEXT_WINDOW_SIZE = 1024;
 
 /**
  * Detects iOS / iPadOS browsers (Safari, Chrome CriOS, Firefox FxiOS, Edge EdgiOS, WKWebView),
@@ -106,7 +107,29 @@ export function isConstrainedMobileBrowser(nav?: NavigatorLike | null): boolean 
 export function supportsOpfsStreamingCache(): boolean {
   if (typeof navigator === 'undefined') return false;
   const storage = navigator.storage;
-  return Boolean(storage && typeof storage.getDirectory === 'function');
+  if (!storage || typeof storage.getDirectory !== 'function') {
+    return false;
+  }
+  // @mlc-ai/web-llm's OPFSStore.writeRecord() calls handle.createWritable(),
+  // which is absent on iOS 17/18 WebKit (added in Safari/iOS 26). Reject early
+  // when FileSystemFileHandle exists without createWritable so we do not spawn
+  // a doomed OPFS worker and leak memory before falling back to Cache Storage.
+  if (
+    typeof FileSystemFileHandle !== 'undefined' &&
+    typeof FileSystemFileHandle.prototype?.createWritable !== 'function'
+  ) {
+    return false;
+  }
+  return true;
+}
+
+/**
+ * ZONOS3-Mini WebGPU TTS (~920 MB weights + GPU runtime buffers + 2 extra WebGPU workers)
+ * pushes iOS WebKit tabs over Apple's per-tab Jetsam memory ceiling when paired with WebLLM
+ * (especially 1B+ / abliterated checkpoints). Always use zero-VRAM On-Device Web Speech on iOS.
+ */
+export function isZonosWebGpuDisabled(nav?: NavigatorLike | null): boolean {
+  return isIOSDevice(nav);
 }
 
 /**
