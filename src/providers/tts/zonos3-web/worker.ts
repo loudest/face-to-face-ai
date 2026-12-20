@@ -48,6 +48,7 @@ export type OutMsg =
   | ({ type: 'progress' } & LoadProgress)
   | { type: 'status'; phase: 'voices' | 'weights' | 'compiling'; message: string }
   | { type: 'ready' }
+  | { type: 'disposed' }
   | { type: 'fatal'; message: string }
   | { type: 'res'; id: number; status: number; headers: Record<string, string> }
   | { type: 'chunk'; id: number; data: ArrayBuffer }
@@ -153,16 +154,16 @@ async function init(
     bbw,
     steerSources,
     null,
-    mobileMode ? { prefillChunk: 64, contextCapacity: 2048 } : {},
+    mobileMode ? { prefillChunk: 32, contextCapacity: 1024 } : {},
   );
   // On mobile/iOS browsers, keep ZAC codec matrices in compact Q8 instead of repacking to F16 (h8),
-  // saving ~160 MB of GPU VRAM and avoiding shader tuning spikes.
+  // saving ~160 MB of GPU VRAM and avoiding shader tuning spikes, and cap frame history to 512 (~34s/chunk).
   const zac = await ZacStream.create(
     gpu,
     zacw,
     (p) => new RemoteSpecSink(codecPort, p),
     mobileMode ? { skinny: 'q8', large: 'q8' } : undefined,
-    mobileMode ? { maxFrames: 1024 } : undefined,
+    mobileMode ? { maxFrames: 512 } : undefined,
   );
   const tokenizer = createTokenizer();
   await warmup(backbone, zac, hp, mobileMode);
@@ -291,5 +292,6 @@ self.onmessage = (ev: MessageEvent<InMsg>) => {
       // Ignore already-destroyed device
     }
     gpuDevice = null;
+    post({ type: 'disposed' });
   }
 };

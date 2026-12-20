@@ -28,7 +28,7 @@ export function isWebLLMModelCompatibleWithIOS(approxVramGb: number): boolean {
 export const MOBILE_COMPAT_LLM_MODEL_ID: LLMModelId = 'SmolLM2-360M-Instruct-q4f32_1-MLC';
 export const MOBILE_DEFAULT_WHISPER_MODEL_ID: WhisperModelId = 'onnx-community/whisper-tiny.en';
 export const MOBILE_DEFAULT_STT_DEVICE: ComputeDevice = 'wasm';
-export const MOBILE_DEFAULT_TTS_ENGINE: TTSEngineType = 'webspeech';
+export const MOBILE_DEFAULT_TTS_ENGINE: TTSEngineType = 'zonos-webgpu';
 export const IOS_DEFAULT_STT_ENGINE: STTEngineType = 'webspeech';
 export const IOS_DEFAULT_INPUT_MODE: VoiceInputMode = 'ptt';
 export const MOBILE_WEBLLM_CONTEXT_WINDOW_SIZE = 1536;
@@ -124,11 +124,13 @@ export function supportsOpfsStreamingCache(): boolean {
 }
 
 /**
- * ZONOS3-Mini WebGPU TTS (~920 MB weights + GPU runtime buffers + 2 extra WebGPU workers)
- * pushes iOS WebKit tabs over Apple's per-tab Jetsam memory ceiling when paired with WebLLM
- * (especially 1B+ / abliterated checkpoints). Always use zero-VRAM On-Device Web Speech on iOS.
+ * On iOS WebKit browsers, holding WebLLM (380 MB - 1.1 GB) and ZONOS3-Mini WebGPU (~950 MB)
+ * resident in GPU VRAM simultaneously exceeds per-tab Jetsam limits (~1.5 - 2.0 GB).
+ * Exclusive WebGPU Swap Mode keeps only ONE WebGPU engine loaded at a time (unloading WebLLM
+ * before loading ZONOS3-Mini and vice versa from local OPFS/Cache Storage), capping peak GPU
+ * memory at ~1.0 GB so ZONOS3-Mini runs cleanly on iOS alongside both compact and 1B models.
  */
-export function isZonosWebGpuDisabled(nav?: NavigatorLike | null): boolean {
+export function usesExclusiveWebGpuSwap(nav?: NavigatorLike | null): boolean {
   return isIOSDevice(nav);
 }
 
@@ -168,9 +170,10 @@ export function normalizeVoiceInputModeForPlatform(
  * memory ceilings while keeping 100% local on-device execution.
  * - On iOS: disables Local Whisper (uses Web Speech Recognition default), disables Silero VAD
  *   (defaults to Push-to-Talk with Web Speech / Live Dictation / Text Chat alternatives),
- *   and defaults to zero-VRAM On-Device Web Speech TTS.
+ *   and defaults to ZONOS3-Mini WebGPU TTS in Exclusive WebGPU Swap Mode so only one GPU
+ *   model is resident at a time.
  * - On other constrained mobile devices: selects compact SmolLM2-360M, Whisper tiny.en WASM,
- *   and zero-VRAM Web Speech TTS.
+ *   and ZONOS3-Mini WebGPU TTS.
  */
 export function getMobileSafeSettingsPatch(nav?: NavigatorLike | null): Partial<
   Pick<

@@ -78,9 +78,9 @@ import {
   isLocalWhisperDisabled,
   isSileroVadDisabled,
   isWebLLMModelCompatibleWithIOS,
-  isZonosWebGpuDisabled,
   normalizeVoiceInputModeForPlatform,
   supportsOpfsStreamingCache,
+  usesExclusiveWebGpuSwap,
 } from '../PlatformProfile';
 import { evaluateMobileCompatibility } from '../HardwareDiagnostics';
 import {
@@ -2957,7 +2957,7 @@ describe('iOS / mobile memory-safe WebLLM and preload profile', () => {
     expect(patch.whisperModelId).toBe(MOBILE_DEFAULT_WHISPER_MODEL_ID);
     expect(patch.sttDevice).toBe(MOBILE_DEFAULT_STT_DEVICE);
     expect(patch.ttsEngine).toBe(MOBILE_DEFAULT_TTS_ENGINE);
-    expect(patch.ttsEngine).toBe('webspeech');
+    expect(patch.ttsEngine).toBe('zonos-webgpu');
 
     expect(selectWebLLMCacheConfig(true, true)).toEqual({
       cacheBackend: 'opfs',
@@ -3447,7 +3447,7 @@ describe('iOS VAD/Whisper disablement, Web Speech alternatives, and mobile WebLL
     expect(iosPatch.inputMode).toBe(IOS_DEFAULT_INPUT_MODE);
     expect(iosPatch.inputMode).toBe('ptt');
     expect(iosPatch.bargeInEnabled).toBe(false);
-    expect(iosPatch.ttsEngine).toBe('webspeech');
+    expect(iosPatch.ttsEngine).toBe('zonos-webgpu');
 
     expect(isSileroVadDisabled(androidChromeNav)).toBe(false);
     expect(isLocalWhisperDisabled(androidChromeNav)).toBe(false);
@@ -4393,7 +4393,7 @@ describe('Custom Abliterated Gemma 4 WebLLM model support', () => {
       llmModelId: MOBILE_DEFAULT_LLM_MODEL_ID,
       customGemma4Model: { enabled: false, modelUrl: '', modelLibUrl: '' },
       sttEngine: 'webspeech',
-      ttsEngine: 'webspeech',
+      ttsEngine: 'zonos-webgpu',
       inputMode: IOS_DEFAULT_INPUT_MODE,
       bargeInEnabled: false,
     });
@@ -4641,7 +4641,7 @@ describe('Custom Abliterated Gemma 4 WebLLM model support', () => {
     }
   });
 
-  it('hard-blocks ZONOS3-Mini WebGPU TTS on iOS, caps 1B mobile WebLLM KV cache to 1024 ctx, and gates OPFS on createWritable', async () => {
+  it('defaults iOS to ZONOS3-Mini WebGPU with Exclusive WebGPU Swap Mode so WebLLM and ZONOS3 never co-reside in GPU VRAM, caps 1B KV cache to 1024 ctx, and gates OPFS on createWritable', async () => {
     const iosNav = {
       userAgent:
         'Mozilla/5.0 (iPhone; CPU iPhone OS 18_3 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) CriOS/132.0 Mobile/15E148 Safari/604.1',
@@ -4654,8 +4654,9 @@ describe('Custom Abliterated Gemma 4 WebLLM model support', () => {
       maxTouchPoints: 0,
     };
 
-    expect(isZonosWebGpuDisabled(iosNav)).toBe(true);
-    expect(isZonosWebGpuDisabled(desktopNav)).toBe(false);
+    expect(MOBILE_DEFAULT_TTS_ENGINE).toBe('zonos-webgpu');
+    expect(usesExclusiveWebGpuSwap(iosNav)).toBe(true);
+    expect(usesExclusiveWebGpuSwap(desktopNav)).toBe(false);
 
     // 1B+ / abliterated models on mobile/iOS use tighter 1024-token KV cache matching cs1k prefill_chunk_size
     expect(buildWebLLMMobileChatOptions(true, 'Llama-3.2-1B-Instruct-q4f16_1-MLC')).toEqual({
@@ -4669,7 +4670,135 @@ describe('Custom Abliterated Gemma 4 WebLLM model support', () => {
     });
     expect(buildWebLLMMobileChatOptions(false, 'Llama-3.2-1B-Instruct-q4f16_1-MLC')).toBeUndefined();
 
-    // ZonosWebGPUTTSProvider.init() refuses to spawn WebGPU workers on iOS
+    // Exclusive WebGPU Swap Mode guarantees at most 1 WebGPU engine (WebLLM OR ZONOS3-Mini) is loaded at once
+    const events: string[] = [];
+    let llmLoaded = false;
+    let ttsLoaded = false;
+    let maxConcurrentGpuModels = 0;
+    const trackGpuResidency = () => {
+      const count = (llmLoaded ? 1 : 0) + (ttsLoaded ? 1 : 0);
+      if (count > maxConcurrentGpuModels) maxConcurrentGpuModels = count;
+    };
+
+    const mockLlm: ILLMProvider = {
+      name: 'MockSwapWebLLM',
+      get isReady() {
+        return llmLoaded;
+      },
+      loadedModelId: 'Llama-3.2-1B-Instruct-q4f16_1-MLC',
+      init: vi.fn(async () => {
+        events.push('llm:init');
+        llmLoaded = true;
+        trackGpuResidency();
+      }),
+      generateStream: vi.fn(async (opts) => {
+        expect(llmLoaded).toBe(true);
+        expect(ttsLoaded).toBe(false);
+        events.push('llm:generate');
+        const reply = '[mood:warm] Hello from iOS with ZONOS3 voice.';
+        opts.onToken(reply, opts.turnId);
+        return {
+          turnId: opts.turnId,
+          fullText: reply,
+          ttftMs: 5,
+          totalMs: 10,
+          tokensGenerated: 8,
+          aborted: false,
+        };
+      }),
+      interrupt: vi.fn(async () => {}),
+      resetChat: vi.fn(async () => {}),
+      dispose: vi.fn(async () => {
+        if (llmLoaded) events.push('llm:dispose');
+        llmLoaded = false;
+      }),
+    };
+
+    const mockTts: ITTSProvider = {
+      name: 'ZONOS3-Mini (In-Browser WebGPU)',
+      kind: 'zonos-webgpu',
+      get isReady() {
+        return ttsLoaded;
+      },
+      init: vi.fn(async () => {
+        events.push('tts:init');
+        ttsLoaded = true;
+        trackGpuResidency();
+      }),
+      synthesizeChunk: vi.fn(async (opts) => {
+        expect(ttsLoaded).toBe(true);
+        expect(llmLoaded).toBe(false);
+        events.push('tts:synth');
+        const pcm = new Float32Array(2205);
+        pcm.fill(0.15);
+        opts.onAudioChunk?.({
+          turnId: opts.turnId,
+          chunkIndex: opts.chunkIndex,
+          text: opts.text,
+          pcm,
+          sampleRate: 44100,
+          durationSec: 0.05,
+          visemes: [],
+          words: [],
+          synthesizedAtMs: 0,
+        });
+        return null;
+      }),
+      cancelTurn: vi.fn(),
+      listVoices: () => ['savannah'],
+      dispose: vi.fn(async () => {
+        if (ttsLoaded) events.push('tts:dispose');
+        ttsLoaded = false;
+      }),
+    };
+
+    const mockStt: ISTTProvider = {
+      name: 'MockWebSpeechSTT',
+      kind: 'webspeech',
+      isReady: true,
+      init: vi.fn(async () => {}),
+      transcribe: vi.fn(async (_a, turnId) => ({ turnId, text: '', durationMs: 0 })),
+      cancel: vi.fn(),
+      dispose: vi.fn(async () => {}),
+    };
+
+    const orch = new ConversationOrchestrator(
+      {
+        ...DEFAULT_SETTINGS,
+        llmEngine: 'webllm',
+        llmModelId: 'Llama-3.2-1B-Instruct-q4f16_1-MLC',
+        sttEngine: 'webspeech',
+        ttsEngine: 'zonos-webgpu',
+        guardrails: { ...DEFAULT_SETTINGS.guardrails, agentModeEnabled: false },
+      },
+      {
+        llm: mockLlm,
+        stt: mockStt,
+        tts: mockTts,
+        exclusiveWebGpuSwap: true,
+      },
+    );
+
+    await orch.bootstrapModels();
+    expect(llmLoaded).toBe(false);
+    expect(ttsLoaded).toBe(true);
+
+    await orch.sendTextTurn('Say hi!');
+    expect(maxConcurrentGpuModels).toBe(1);
+    expect(events).toEqual([
+      'llm:init',
+      'llm:dispose',
+      'tts:init',
+      'tts:dispose',
+      'llm:init',
+      'llm:generate',
+      'llm:dispose',
+      'tts:init',
+      'tts:synth',
+    ]);
+    await orch.dispose();
+
+    // Verify OPFS createWritable gate on iOS 17/18 vs iOS 26 / desktop
     const prevNav = globalThis.navigator;
     const hadFsh = 'FileSystemFileHandle' in globalThis;
     const prevFsh = (globalThis as { FileSystemFileHandle?: unknown }).FileSystemFileHandle;
@@ -4682,30 +4811,12 @@ describe('Custom Abliterated Gemma 4 WebLLM model support', () => {
         },
       });
 
-      const initSpy = vi.fn(async () => {});
-      const zonos = new ZonosWebGPUTTSProvider({
-        voice: 'savannah',
-        client: {
-          isReady: false,
-          init: initSpy,
-          localFetch: vi.fn(),
-          dispose: vi.fn(),
-        },
-      });
-      await expect(zonos.init({ device: 'webgpu' })).rejects.toThrow(
-        /ZONOS3-Mini WebGPU TTS.*disabled on iOS/i,
-      );
-      expect(initSpy).not.toHaveBeenCalled();
-      expect(zonos.isReady).toBe(false);
-
-      // OPFS streaming cache is disabled when FileSystemFileHandle lacks createWritable (iOS 17/18)
       Object.defineProperty(globalThis, 'FileSystemFileHandle', {
         configurable: true,
         value: class FakeFshNoWritable {},
       });
       expect(supportsOpfsStreamingCache()).toBe(false);
 
-      // OPFS streaming cache is enabled when FileSystemFileHandle exposes createWritable (iOS 26 / desktop)
       Object.defineProperty(globalThis, 'FileSystemFileHandle', {
         configurable: true,
         value: class FakeFshWithWritable {

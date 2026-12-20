@@ -33,6 +33,7 @@ export class Zonos3WebClient {
   private initPromise: Promise<void> | null = null;
   private initResolve: (() => void) | null = null;
   private initReject: ((e: Error) => void) | null = null;
+  private disposeResolve: (() => void) | null = null;
   private onProgress: ((p: Progress) => void) | null = null;
   private onStatus: ((s: EngineStatus) => void) | null = null;
   private onFatal: ((m: string) => void) | null = null;
@@ -82,6 +83,10 @@ export class Zonos3WebClient {
           case 'ready':
             this.ready = true;
             this.initResolve?.();
+            break;
+          case 'disposed':
+            this.disposeResolve?.();
+            this.disposeResolve = null;
             break;
           case 'fatal':
             if (!this.ready) this.initReject?.(new Error(m.message));
@@ -186,6 +191,49 @@ export class Zonos3WebClient {
     if (body) transfer.push(body);
     this.send({ type: 'req', id, method, path, headers, body }, transfer);
     return promise;
+  }
+
+  /**
+   * Cleanly destroys the worker's WebGPU device before terminating workers so iOS WebKit / Metal
+   * immediately reclaims the ~900 MB GPU heap before another WebGPU engine (e.g. WebLLM) loads.
+   */
+  public async disposeAsync(): Promise<void> {
+    const err = new DOMException('ZONOS3-Mini engine disposed.', 'AbortError');
+    for (const p of this.pending.values()) {
+      if (p.controller) {
+        try {
+          p.controller.error(err);
+        } catch {
+          // Already closed
+        }
+      } else {
+        p.reject(err);
+      }
+    }
+    this.pending.clear();
+
+    const activeWorker = this.worker;
+    if (activeWorker) {
+      await new Promise<void>((resolve) => {
+        let settled = false;
+        const finish = () => {
+          if (settled) return;
+          settled = true;
+          this.disposeResolve = null;
+          clearTimeout(timer);
+          resolve();
+        };
+        const timer = setTimeout(finish, 250);
+        this.disposeResolve = finish;
+        try {
+          activeWorker.postMessage({ type: 'dispose' });
+        } catch {
+          finish();
+        }
+      });
+    }
+
+    this.dispose();
   }
 
   public dispose(): void {

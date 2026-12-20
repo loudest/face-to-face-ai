@@ -20,7 +20,6 @@ import {
   type Progress,
 } from './zonos3-web/client';
 import { DEFAULT_ZONOS3_WEB_BASE_URL } from './zonos3-web/gpu/weights';
-import { isZonosWebGpuDisabled } from '../../core/PlatformProfile';
 
 export const ZONOS3_WEBGPU_MODEL_ID = 'Zyphra/ZONOS3-Mini';
 export const ZONOS3_SAMPLE_RATE = 44100;
@@ -38,6 +37,7 @@ export interface Zonos3WebClientLike {
   init(progress: (p: Progress) => void, opts?: InitOptions): Promise<void>;
   localFetch(input: string, init?: RequestInit): Promise<Response>;
   dispose(): void;
+  disposeAsync?(): Promise<void>;
 }
 
 export interface ZonosWebGPUTTSConfig {
@@ -117,23 +117,6 @@ export class ZonosWebGPUTTSProvider implements ITTSProvider {
   }
 
   public async init(config: TTSInitConfig): Promise<void> {
-    if (isZonosWebGpuDisabled()) {
-      const msg =
-        'ZONOS3-Mini WebGPU TTS (~920 MB) is disabled on iOS to stay within WebKit memory limits alongside WebLLM. Use On-Device Web Speech instead.';
-      this._isReady = false;
-      config.onProgress?.({
-        modelKey: 'tts',
-        label: this.name,
-        modelId: ZONOS3_WEBGPU_MODEL_ID,
-        status: 'error',
-        progress: 0,
-        message: msg,
-        error: msg,
-        device: 'webgpu',
-      });
-      throw new Error(msg);
-    }
-
     if (this._isReady && this.client.isReady) {
       config.onProgress?.({
         modelKey: 'tts',
@@ -1011,7 +994,11 @@ export class ZonosWebGPUTTSProvider implements ITTSProvider {
     this.hasSteerRelease = false;
     this.laciLanguages.clear();
     if (this.ownsClient) {
-      this.client.dispose();
+      if (this.client.disposeAsync) {
+        await this.client.disposeAsync();
+      } else {
+        this.client.dispose();
+      }
     }
   }
 }

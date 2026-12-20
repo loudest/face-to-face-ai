@@ -41,7 +41,6 @@ import {
   isIOSDevice,
   isLocalWhisperDisabled,
   isSileroVadDisabled,
-  isZonosWebGpuDisabled,
   normalizeVoiceInputModeForPlatform,
 } from './core/PlatformProfile';
 import {
@@ -81,6 +80,7 @@ const WEBLLM_GEMMA4_DEFAULT_MIGRATION_KEY = 'face-to-face-webllm-gemma4-e2b-fp16
 const WEBLLM_LLAMA32_1B_DEFAULT_MIGRATION_KEY = 'face-to-face-webllm-llama32-1b-v1';
 const MOBILE_SAFE_PROFILE_MIGRATION_KEY = 'face-to-face-mobile-safe-profile-v1';
 const MOBILE_SAFE_TTS_MIGRATION_KEY = 'face-to-face-mobile-safe-tts-v1';
+const MOBILE_ZONOS3_DEFAULT_MIGRATION_KEY = 'face-to-face-mobile-zonos3-default-v2';
 const IOS_WEBSPEECH_NOVAD_MIGRATION_KEY = 'face-to-face-ios-webspeech-novad-v1';
 
 function loadPersistedSettings(): PipelineSettings {
@@ -101,6 +101,7 @@ function loadPersistedSettings(): PipelineSettings {
         try {
           localStorage.setItem(MOBILE_SAFE_PROFILE_MIGRATION_KEY, '1');
           localStorage.setItem(MOBILE_SAFE_TTS_MIGRATION_KEY, '1');
+          localStorage.setItem(MOBILE_ZONOS3_DEFAULT_MIGRATION_KEY, '1');
           if (isIos) {
             localStorage.setItem(IOS_WEBSPEECH_NOVAD_MIGRATION_KEY, '1');
           }
@@ -115,6 +116,8 @@ function loadPersistedSettings(): PipelineSettings {
       isMobile && !localStorage.getItem(MOBILE_SAFE_PROFILE_MIGRATION_KEY);
     const needsMobileSafeTtsMigration =
       isMobile && !localStorage.getItem(MOBILE_SAFE_TTS_MIGRATION_KEY);
+    const needsMobileZonos3DefaultMigration =
+      isMobile && !localStorage.getItem(MOBILE_ZONOS3_DEFAULT_MIGRATION_KEY);
     const needsIosWebSpeechNoVadMigration =
       isIos && !localStorage.getItem(IOS_WEBSPEECH_NOVAD_MIGRATION_KEY);
     const isSupportedTtsEngine =
@@ -276,6 +279,13 @@ function loadPersistedSettings(): PipelineSettings {
     if (needsMobileSafeTtsMigration) {
       try {
         localStorage.setItem(MOBILE_SAFE_TTS_MIGRATION_KEY, '1');
+      } catch {
+        // Ignore storage quota errors
+      }
+    }
+    if (needsMobileZonos3DefaultMigration) {
+      try {
+        localStorage.setItem(MOBILE_ZONOS3_DEFAULT_MIGRATION_KEY, '1');
       } catch {
         // Ignore storage quota errors
       }
@@ -447,9 +457,11 @@ function loadPersistedSettings(): PipelineSettings {
         needsMobileSafeMigration || needsSttWebGpuMigration
           ? baseDefaults.sttDevice
           : (parsed.sttDevice ?? baseDefaults.sttDevice),
-      ttsEngine: isZonosWebGpuDisabled()
-        ? 'webspeech'
-        : needsMobileSafeMigration || needsMobileSafeTtsMigration || !isSupportedTtsEngine
+      ttsEngine:
+        needsMobileSafeMigration ||
+        needsMobileSafeTtsMigration ||
+        needsMobileZonos3DefaultMigration ||
+        !isSupportedTtsEngine
           ? baseDefaults.ttsEngine
           : (parsed.ttsEngine as PipelineSettings['ttsEngine']),
       mlxAudioBaseUrl: '',
@@ -673,7 +685,6 @@ export const App: React.FC = () => {
         ...next,
         llmEngine: localEndpointsAllowed ? next.llmEngine : 'webllm',
         sttEngine: isLocalWhisperDisabled() ? 'webspeech' : next.sttEngine,
-        ttsEngine: isZonosWebGpuDisabled() ? 'webspeech' : next.ttsEngine,
         inputMode: normalizeVoiceInputModeForPlatform(next.inputMode),
         bargeInEnabled: isSileroVadDisabled() ? false : next.bargeInEnabled,
       };

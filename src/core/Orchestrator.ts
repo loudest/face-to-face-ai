@@ -30,8 +30,8 @@ import {
   isIOSDevice,
   isLocalWhisperDisabled,
   isSileroVadDisabled,
-  isZonosWebGpuDisabled,
   normalizeVoiceInputModeForPlatform,
+  usesExclusiveWebGpuSwap,
 } from './PlatformProfile';
 import {
   getHostFeatureFlags,
@@ -188,16 +188,14 @@ function createInitialProgress(settings: PipelineSettings): Record<ModelKey, Mod
       device: settings.sttEngine === 'whisper' ? settings.sttDevice : 'browser',
     },
     tts:
-      isZonosWebGpuDisabled() || settings.ttsEngine === 'webspeech'
+      settings.ttsEngine === 'webspeech'
         ? {
             modelKey: 'tts',
             label: 'On-Device Web Speech (Mobile Safe)',
             modelId: 'on-device-speech-synthesis',
             status: 'idle',
             progress: 0,
-            message: isZonosWebGpuDisabled()
-              ? 'ZONOS3-Mini disabled on iOS; using On-Device Web Speech (0 MB VRAM)'
-              : 'Waiting to initialize on device (0 MB VRAM)',
+            message: 'Waiting to initialize on device (0 MB VRAM)',
             device: 'browser',
           }
         : {
@@ -386,6 +384,8 @@ export class ConversationOrchestrator {
   private readonly skillRegistry: SkillRegistry;
   private pendingApproval: PendingToolApproval | null = null;
   private pendingApprovalResolver: ((approved: boolean) => void) | null = null;
+  private readonly forceExclusiveWebGpuSwap: boolean | undefined;
+
   private activeReminders: ActiveLocalReminder[] = [];
   private triggeredReminder: TriggeredReminderAlert | null = null;
 
@@ -397,11 +397,13 @@ export class ConversationOrchestrator {
       llm: ILLMProvider;
       tts: ITTSProvider;
       skills: IAgentSkill[];
+      exclusiveWebGpuSwap: boolean;
     }>,
   ) {
     this.hasInjectedSTT = Boolean(providers?.stt);
     this.hasInjectedLLM = Boolean(providers?.llm);
     this.hasInjectedTTS = Boolean(providers?.tts);
+    this.forceExclusiveWebGpuSwap = providers?.exclusiveWebGpuSwap;
     const hostFlags = getHostFeatureFlags();
     const restrictedPatch = !hostFlags.pipelineSettings
       ? getRestrictedHostCoreSettingsPatch()
@@ -438,13 +440,11 @@ export class ConversationOrchestrator {
           ? false
           : initialSettings.bargeInEnabled,
       ttsEngine:
-        !this.hasInjectedTTS && isZonosWebGpuDisabled()
-          ? 'webspeech'
-          : !this.hasInjectedTTS && restrictedPatch
-            ? restrictedPatch.ttsEngine
-            : initialSettings.ttsEngine === 'webspeech'
-              ? 'webspeech'
-              : 'zonos-webgpu',
+        !this.hasInjectedTTS && restrictedPatch
+          ? restrictedPatch.ttsEngine
+          : initialSettings.ttsEngine === 'webspeech'
+            ? 'webspeech'
+            : 'zonos-webgpu',
       ...(!this.hasInjectedTTS && restrictedPatch
         ? {
             mlxAudioBaseUrl: '',
@@ -694,11 +694,9 @@ export class ConversationOrchestrator {
   ): Promise<void> {
     if (settingsOverride) {
       const nextTtsEngine =
-        !this.hasInjectedTTS && isZonosWebGpuDisabled()
+        (settingsOverride.ttsEngine ?? this.settings.ttsEngine) === 'webspeech'
           ? 'webspeech'
-          : (settingsOverride.ttsEngine ?? this.settings.ttsEngine) === 'webspeech'
-            ? 'webspeech'
-            : 'zonos-webgpu';
+          : 'zonos-webgpu';
       const rawSttEngine = settingsOverride.sttEngine ?? this.settings.sttEngine;
       const nextSttEngine =
         !this.hasInjectedSTT && isLocalWhisperDisabled() ? 'webspeech' : rawSttEngine;
@@ -756,6 +754,21 @@ export class ConversationOrchestrator {
       if (seq !== this.bootstrapSeq) return;
       await this.llm.resetChat();
       if (seq !== this.bootstrapSeq) return;
+
+      // On iOS with both WebLLM and ZONOS3-Mini on WebGPU, unload WebLLM after verifying
+      // its local OPFS/Cache weights so ZONOS3-Mini never shares GPU VRAM with WebLLM.
+      if (this.isExclusiveWebGpuSwapActive()) {
+        await this.llm.dispose().catch(() => {});
+        await new Promise<void>((r) => setTimeout(r, 180));
+        if (seq !== this.bootstrapSeq) return;
+        this.updateModelProgress({
+          ...this.modelProgress.llm,
+          status: 'ready',
+          progress: 1,
+          cached: true,
+          message: 'Cached on device (iOS GPU-safe swap mode)',
+        });
+      }
 
       // 2. STT second (WASM CPU threads by default, or Web Speech fallback)
       await this.ensureSTTProvider();
@@ -909,8 +922,60 @@ export class ConversationOrchestrator {
     return computeZonosControls(design);
   }
 
+  private isExclusiveWebGpuSwapActive(): boolean {
+    if (this.settings.llmEngine !== 'webllm' || this.settings.ttsEngine !== 'zonos-webgpu') {
+      return false;
+    }
+    if (this.forceExclusiveWebGpuSwap !== undefined) {
+      return this.forceExclusiveWebGpuSwap;
+    }
+    if (this.hasInjectedLLM || this.hasInjectedTTS) {
+      return false;
+    }
+    return usesExclusiveWebGpuSwap();
+  }
+
+  private async ensureExclusiveLlmActive(
+    turnId: number,
+    signal?: AbortSignal,
+  ): Promise<void> {
+    if (!this.isExclusiveWebGpuSwapActive() || this.llm.isReady) {
+      return;
+    }
+    if (this.tts.isReady) {
+      await this.tts.dispose().catch(() => {});
+      await new Promise<void>((r) => setTimeout(r, 180));
+    }
+    if (turnId !== this.activeTurnId || signal?.aborted) return;
+    await this.ensureLLMProvider();
+    await this.llm.init({
+      modelId: this.settings.llmModelId,
+      customGemma4Model: isAbliteratedFeatureEnabled()
+        ? this.settings.customGemma4Model
+        : { enabled: false, modelUrl: '', modelLibUrl: '' },
+    });
+    if (turnId !== this.activeTurnId || signal?.aborted) return;
+    await this.llm.resetChat().catch(() => {});
+  }
+
+  private async ensureExclusiveTtsActive(
+    turnId: number,
+    signal?: AbortSignal,
+  ): Promise<void> {
+    if (!this.isExclusiveWebGpuSwapActive() || this.tts.isReady) {
+      return;
+    }
+    if (this.llm.isReady) {
+      await this.llm.dispose().catch(() => {});
+      await new Promise<void>((r) => setTimeout(r, 180));
+    }
+    if (turnId !== this.activeTurnId || signal?.aborted) return;
+    await this.ensureTTSProvider();
+    await this.tts.init({ device: 'webgpu' });
+  }
+
   private createTTSProvider(settings: PipelineSettings): ITTSProvider {
-    if (isZonosWebGpuDisabled() || settings.ttsEngine === 'webspeech') {
+    if (settings.ttsEngine === 'webspeech') {
       return new WebSpeechTTSProvider();
     }
     return new ZonosWebGPUTTSProvider({
@@ -940,9 +1005,6 @@ export class ConversationOrchestrator {
 
   private async ensureTTSProvider(): Promise<void> {
     if (this.hasInjectedTTS) return;
-    if (isZonosWebGpuDisabled() && this.settings.ttsEngine !== 'webspeech') {
-      this.settings.ttsEngine = 'webspeech';
-    }
     if (this.settings.ttsEngine === 'webspeech') {
       if (this.tts instanceof WebSpeechTTSProvider) {
         return;
@@ -1205,13 +1267,11 @@ export class ConversationOrchestrator {
           ? false
           : next.bargeInEnabled,
       ttsEngine:
-        !this.hasInjectedTTS && isZonosWebGpuDisabled()
-          ? 'webspeech'
-          : !this.hasInjectedTTS && restrictedPatch
-            ? restrictedPatch.ttsEngine
-            : next.ttsEngine === 'webspeech'
-              ? 'webspeech'
-              : 'zonos-webgpu',
+        !this.hasInjectedTTS && restrictedPatch
+          ? restrictedPatch.ttsEngine
+          : next.ttsEngine === 'webspeech'
+            ? 'webspeech'
+            : 'zonos-webgpu',
       ...(!this.hasInjectedTTS && restrictedPatch
         ? {
             mlxAudioBaseUrl: '',
@@ -1369,7 +1429,7 @@ export class ConversationOrchestrator {
         prev.whisperModelId !== normalizedNext.whisperModelId ||
         prev.sttDevice !== normalizedNext.sttDevice ||
         prev.ttsEngine !== normalizedNext.ttsEngine ||
-        !this.tts.isReady);
+        (!this.isExclusiveWebGpuSwapActive() && !this.tts.isReady));
 
     if (needsFullPipelineReload) {
       const wasInCall = this.callActive;
@@ -1978,9 +2038,11 @@ export class ConversationOrchestrator {
     const playbackRouteReady = this.preparePlaybackAudioRoute(turnId, signal);
 
     // Sequential local TTS queue (ZONOS3-Mini runs in a single WebGPU worker with native prefix streaming)
+    const exclusiveSwap = this.isExclusiveWebGpuSwapActive();
     const clauseQueue: { chunkIndex: number; text: string }[] = [];
     let nextChunkIndex = 0;
     let producerDone = false;
+    let ttsSwapGateReady = !exclusiveSwap;
     const wakeWaiters: Array<() => void> = [];
     let synthesizedAnyChunk = false;
 
@@ -2006,8 +2068,11 @@ export class ConversationOrchestrator {
     };
 
     const waitForClause = async (): Promise<{ chunkIndex: number; text: string } | null> => {
-      while (clauseQueue.length === 0) {
-        if (producerDone || signal.aborted || turnId !== this.activeTurnId) {
+      while (!ttsSwapGateReady || clauseQueue.length === 0) {
+        if (signal.aborted || turnId !== this.activeTurnId) {
+          return null;
+        }
+        if (producerDone && ttsSwapGateReady && clauseQueue.length === 0) {
           return null;
         }
         await new Promise<void>((resolve) => {
@@ -2200,6 +2265,10 @@ export class ConversationOrchestrator {
           pushClause(finalClause);
         }
       } else {
+        await this.ensureExclusiveLlmActive(turnId, signal);
+        if (turnId !== this.activeTurnId || signal.aborted) {
+          return;
+        }
         const compactMobilePromptMode = this.isCompactTinyWebLlm();
         const basePersonaPrompt = compactMobilePromptMode
           ? buildCompactMobileSystemPrompt(this.persona)
@@ -2621,6 +2690,22 @@ export class ConversationOrchestrator {
         this.lastError = formatPipelineError(err);
       }
     } finally {
+      if (
+        exclusiveSwap &&
+        clauseQueue.length > 0 &&
+        turnId === this.activeTurnId &&
+        !signal.aborted
+      ) {
+        try {
+          await this.ensureExclusiveTtsActive(turnId, signal);
+        } catch (swapErr) {
+          if (turnId === this.activeTurnId && !signal.aborted) {
+            this.lastError = formatPipelineError(swapErr);
+          }
+          clauseQueue.length = 0;
+        }
+      }
+      ttsSwapGateReady = true;
       producerDone = true;
       notifyConsumer();
     }
@@ -2660,7 +2745,11 @@ export class ConversationOrchestrator {
    * so users can audition voices, steering controls, tempo, and mastering live.
    */
   public async auditionVoice(sampleText?: string): Promise<void> {
-    if (!this.tts.isReady) {
+    if (
+      this.state === 'UNINITIALIZED' ||
+      this.state === 'LOADING_MODELS' ||
+      (!this.isExclusiveWebGpuSwapActive() && !this.tts.isReady)
+    ) {
       this.lastError =
         'Initialize the local AI pipeline first (click Start Call or Initialize Local Pipeline) to audition the voice.';
       this.emit();
@@ -2739,6 +2828,19 @@ export class ConversationOrchestrator {
 
     await this.preparePlaybackAudioRoute(turnId, abortController.signal);
     if (turnId !== this.activeTurnId || abortController.signal.aborted) return;
+
+    if (this.isExclusiveWebGpuSwapActive() && !this.tts.isReady) {
+      try {
+        await this.ensureExclusiveTtsActive(turnId, abortController.signal);
+      } catch (err) {
+        if (turnId === this.activeTurnId && !abortController.signal.aborted) {
+          this.lastError = formatPipelineError(err);
+          this.emit();
+        }
+        return;
+      }
+      if (turnId !== this.activeTurnId || abortController.signal.aborted) return;
+    }
 
     this.audioPlayer.startTurn(turnId);
     let auditionQueued = false;
@@ -2889,6 +2991,19 @@ export class ConversationOrchestrator {
 
     await this.preparePlaybackAudioRoute(turnId, abortController.signal);
     if (turnId !== this.activeTurnId || abortController.signal.aborted) return;
+
+    if (this.isExclusiveWebGpuSwapActive() && !this.tts.isReady) {
+      try {
+        await this.ensureExclusiveTtsActive(turnId, abortController.signal);
+      } catch (err) {
+        if (turnId === this.activeTurnId && !abortController.signal.aborted) {
+          this.lastError = formatPipelineError(err);
+          this.emit();
+        }
+        return;
+      }
+      if (turnId !== this.activeTurnId || abortController.signal.aborted) return;
+    }
 
     this.audioPlayer.startTurn(turnId);
     let queued = false;

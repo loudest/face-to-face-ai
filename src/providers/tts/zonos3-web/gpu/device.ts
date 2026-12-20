@@ -1,5 +1,6 @@
 // WebGPU device bring-up, kernel pipelines, dummy bindings and readback.
 import commonSrc from './kernels/common.wgsl?raw';
+import { isConstrainedMobileBrowser } from '../../../../core/PlatformProfile';
 
 const kernelSources = import.meta.glob('./kernels/*.wgsl', { query: '?raw', import: 'default', eager: true }) as Record<string, string>;
 
@@ -9,13 +10,15 @@ export async function initGpu(onLost?: (message: string) => void): Promise<GPUDe
   if (typeof navigator === 'undefined' || !navigator.gpu) throw new Error('WebGPU is not available in this browser');
   const adapter = await navigator.gpu.requestAdapter({ powerPreference: 'high-performance' });
   if (!adapter || typeof adapter.requestDevice !== 'function') throw new Error('No WebGPU adapter found');
-  // The speaker encoder's stage-1 activations ([T,80,128] f32: 245.7 MB at 60 s) need the adapter's full limits.
+  const mobile = isConstrainedMobileBrowser();
+  const maxBufCap = mobile ? 256 * 1024 * 1024 : adapter.limits.maxBufferSize;
+  const maxBindingCap = mobile ? 128 * 1024 * 1024 : adapter.limits.maxStorageBufferBindingSize;
   let device: GPUDevice;
   try {
     device = await adapter.requestDevice({
       requiredLimits: {
-        maxStorageBufferBindingSize: adapter.limits.maxStorageBufferBindingSize,
-        maxBufferSize: adapter.limits.maxBufferSize,
+        maxStorageBufferBindingSize: Math.min(adapter.limits.maxStorageBufferBindingSize, maxBindingCap),
+        maxBufferSize: Math.min(adapter.limits.maxBufferSize, maxBufCap),
       },
     });
   } catch {

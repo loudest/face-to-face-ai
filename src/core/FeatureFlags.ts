@@ -3,7 +3,6 @@ import {
   IOS_DEFAULT_INPUT_MODE,
   IOS_DEFAULT_STT_ENGINE,
   MOBILE_DEFAULT_LLM_MODEL_ID,
-  MOBILE_DEFAULT_TTS_ENGINE,
   isConstrainedMobileBrowser,
   isIOSDevice,
   type NavigatorLike,
@@ -157,7 +156,7 @@ export function normalizeRestrictedHostInputMode(
  * Returns the locked pipeline defaults for non-trusted hosts when WebLLM and WebGL are supported:
  * - LLM: WebLLM with Gemma 4 (desktop) / mobile-safe WebLLM (iOS/mobile), abliterated disabled
  * - STT: non-Whisper Browser Web Speech Recognition
- * - TTS: desktop ZONOS3-Mini WebGPU (avatar default voice/tempo/design) / mobile-safe Web Speech
+ * - TTS: ZONOS3-Mini WebGPU (avatar default voice/tempo/design; uses iOS Exclusive WebGPU Swap Mode on iOS)
  */
 export function getRestrictedHostCoreSettingsPatch(
   nav?: NavigatorLike | null,
@@ -171,13 +170,12 @@ export function getRestrictedHostCoreSettingsPatch(
   | 'inputMode'
   | 'bargeInEnabled'
 > {
-  const mobile = isConstrainedMobileBrowser(nav);
   return {
     llmEngine: 'webllm',
     llmModelId: getRestrictedHostDefaultLlmModelId(nav),
     customGemma4Model: { enabled: false, modelUrl: '', modelLibUrl: '' },
     sttEngine: IOS_DEFAULT_STT_ENGINE,
-    ttsEngine: mobile ? MOBILE_DEFAULT_TTS_ENGINE : 'zonos-webgpu',
+    ttsEngine: 'zonos-webgpu',
     inputMode: isIOSDevice(nav) ? IOS_DEFAULT_INPUT_MODE : RESTRICTED_HOST_DESKTOP_INPUT_MODE,
     bargeInEnabled: false,
   };

@@ -278,11 +278,12 @@ export async function loadModel(gpu: Gpu, baseUrl: string, name: string, onProgr
       t.set(tn, g);
     }
     // Explicitly release the shard ArrayBuffer and yield briefly on mobile so JavaScriptCore GC
-    // reclaims each 64 MB CPU buffer before reading the next shard from Cache Storage.
+    // reclaims each 64-96 MB CPU buffer before reading the next shard from Cache Storage.
+    byShard[s].length = 0;
     data = null;
     await dev.queue.onSubmittedWorkDone();
     if (mobileMode) {
-      await new Promise((resolve) => setTimeout(resolve, 25));
+      await new Promise((resolve) => setTimeout(resolve, 50));
     }
     report();
   }
