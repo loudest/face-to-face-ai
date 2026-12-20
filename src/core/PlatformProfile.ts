@@ -68,6 +68,25 @@ export function isIOSDevice(nav?: NavigatorLike | null): boolean {
 }
 
 /**
+ * Detects desktop macOS browsers (excluding iPadOS/iPhone "Request Desktop Website",
+ * which are handled by isIOSDevice()).
+ */
+export function isMacOSDevice(nav?: NavigatorLike | null): boolean {
+  const target: NavigatorLike | undefined =
+    nav === undefined
+      ? typeof navigator !== 'undefined'
+        ? (navigator as NavigatorLike)
+        : undefined
+      : (nav ?? undefined);
+  if (!target) return false;
+  if (isIOSDevice(target)) return false;
+
+  const platform = target.platform ?? '';
+  const ua = target.userAgent ?? '';
+  return /MacIntel|Macintosh|Mac OS X|macOS/i.test(platform) || /Macintosh|Mac OS X/i.test(ua);
+}
+
+/**
  * Returns true on mobile browsers with tight process/WebGPU memory limits where
  * desktop-sized multi-gigabyte models and parallel shard downloads trigger OS OOM kills.
  */

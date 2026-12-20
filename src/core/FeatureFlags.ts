@@ -5,6 +5,7 @@ import {
   MOBILE_DEFAULT_LLM_MODEL_ID,
   isConstrainedMobileBrowser,
   isIOSDevice,
+  isMacOSDevice,
   type NavigatorLike,
 } from './PlatformProfile';
 
@@ -138,14 +139,20 @@ export function getRestrictedHostDefaultLlmModelId(nav?: NavigatorLike | null): 
 }
 
 /**
- * Normalizes voice input mode when non-Whisper Web Speech STT is forced on restricted hosts
- * (Silero VAD is bypassed in Web Speech capture mode, so `'vad'` maps to live dictation on
- * desktop or Push-to-Talk on iOS).
+ * Normalizes voice input mode on restricted hosts:
+ * - macOS uses local Whisper + Silero VAD by default (`'vad'`, `'ptt'`, or `'text'`).
+ * - iOS and non-macOS restricted hosts use non-Whisper Web Speech capture (`'ptt'`, `'webspeech-live'`, or `'text'`).
  */
 export function normalizeRestrictedHostInputMode(
   mode: VoiceInputMode | undefined,
   nav?: NavigatorLike | null,
 ): VoiceInputMode {
+  if (isMacOSDevice(nav)) {
+    if (mode === 'vad' || mode === 'ptt' || mode === 'text') {
+      return mode;
+    }
+    return 'vad';
+  }
   if (mode === 'ptt' || mode === 'webspeech-live' || mode === 'text') {
     return mode;
   }
@@ -155,7 +162,7 @@ export function normalizeRestrictedHostInputMode(
 /**
  * Returns the locked pipeline defaults for non-trusted hosts when WebLLM and WebGL are supported:
  * - LLM: WebLLM with Gemma 4 (desktop) / mobile-safe WebLLM (iOS/mobile), abliterated disabled
- * - STT: non-Whisper Browser Web Speech Recognition
+ * - STT: Local Whisper on macOS; non-Whisper Browser Web Speech Recognition on iOS / other hosts
  * - TTS: ZONOS3-Mini WebGPU (avatar default voice/tempo/design; uses iOS Exclusive WebGPU Swap Mode on iOS)
  */
 export function getRestrictedHostCoreSettingsPatch(
@@ -170,13 +177,18 @@ export function getRestrictedHostCoreSettingsPatch(
   | 'inputMode'
   | 'bargeInEnabled'
 > {
+  const onMacOS = isMacOSDevice(nav);
   return {
     llmEngine: 'webllm',
     llmModelId: getRestrictedHostDefaultLlmModelId(nav),
     customGemma4Model: { enabled: false, modelUrl: '', modelLibUrl: '' },
-    sttEngine: IOS_DEFAULT_STT_ENGINE,
+    sttEngine: onMacOS ? 'whisper' : IOS_DEFAULT_STT_ENGINE,
     ttsEngine: 'zonos-webgpu',
-    inputMode: isIOSDevice(nav) ? IOS_DEFAULT_INPUT_MODE : RESTRICTED_HOST_DESKTOP_INPUT_MODE,
-    bargeInEnabled: false,
+    inputMode: onMacOS
+      ? 'vad'
+      : isIOSDevice(nav)
+        ? IOS_DEFAULT_INPUT_MODE
+        : RESTRICTED_HOST_DESKTOP_INPUT_MODE,
+    bargeInEnabled: onMacOS,
   };
 }

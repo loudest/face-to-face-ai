@@ -40,6 +40,7 @@ import {
   isConstrainedMobileBrowser,
   isIOSDevice,
   isLocalWhisperDisabled,
+  isMacOSDevice,
   isSileroVadDisabled,
   normalizeVoiceInputModeForPlatform,
 } from './core/PlatformProfile';
@@ -81,11 +82,13 @@ const WEBLLM_LLAMA32_1B_DEFAULT_MIGRATION_KEY = 'face-to-face-webllm-llama32-1b-
 const MOBILE_SAFE_PROFILE_MIGRATION_KEY = 'face-to-face-mobile-safe-profile-v1';
 const MOBILE_SAFE_TTS_MIGRATION_KEY = 'face-to-face-mobile-safe-tts-v1';
 const MOBILE_ZONOS3_DEFAULT_MIGRATION_KEY = 'face-to-face-mobile-zonos3-default-v2';
+const MACOS_WHISPER_DEFAULT_MIGRATION_KEY = 'face-to-face-macos-whisper-default-v1';
 const IOS_WEBSPEECH_NOVAD_MIGRATION_KEY = 'face-to-face-ios-webspeech-novad-v1';
 
 function loadPersistedSettings(): PipelineSettings {
   const isMobile = isConstrainedMobileBrowser();
   const isIos = isIOSDevice();
+  const isMac = isMacOSDevice();
   const hostFlags = getHostFeatureFlags();
   const restrictedPatch = !hostFlags.pipelineSettings ? getRestrictedHostCoreSettingsPatch() : null;
   const baseDefaults: PipelineSettings = {
@@ -109,6 +112,13 @@ function loadPersistedSettings(): PipelineSettings {
           // Ignore storage quota errors
         }
       }
+      if (isMac) {
+        try {
+          localStorage.setItem(MACOS_WHISPER_DEFAULT_MIGRATION_KEY, '1');
+        } catch {
+          // Ignore storage quota errors
+        }
+      }
       return baseDefaults;
     }
     const parsed = JSON.parse(raw) as Partial<PipelineSettings> & { ttsEngine?: string };
@@ -118,6 +128,8 @@ function loadPersistedSettings(): PipelineSettings {
       isMobile && !localStorage.getItem(MOBILE_SAFE_TTS_MIGRATION_KEY);
     const needsMobileZonos3DefaultMigration =
       isMobile && !localStorage.getItem(MOBILE_ZONOS3_DEFAULT_MIGRATION_KEY);
+    const needsMacOsWhisperDefaultMigration =
+      isMac && !localStorage.getItem(MACOS_WHISPER_DEFAULT_MIGRATION_KEY);
     const needsIosWebSpeechNoVadMigration =
       isIos && !localStorage.getItem(IOS_WEBSPEECH_NOVAD_MIGRATION_KEY);
     const isSupportedTtsEngine =
@@ -290,6 +302,13 @@ function loadPersistedSettings(): PipelineSettings {
         // Ignore storage quota errors
       }
     }
+    if (needsMacOsWhisperDefaultMigration) {
+      try {
+        localStorage.setItem(MACOS_WHISPER_DEFAULT_MIGRATION_KEY, '1');
+      } catch {
+        // Ignore storage quota errors
+      }
+    }
     if (needsIosWebSpeechNoVadMigration) {
       try {
         localStorage.setItem(IOS_WEBSPEECH_NOVAD_MIGRATION_KEY, '1');
@@ -423,7 +442,7 @@ function loadPersistedSettings(): PipelineSettings {
         },
         studioAudioMastering: DEFAULT_SETTINGS.studioAudioMastering,
         inputMode: normalizeRestrictedHostInputMode(parsed.inputMode),
-        bargeInEnabled: false,
+        bargeInEnabled: restrictedPatch.bargeInEnabled,
         webcamPresenceEnabled: false,
         webcamDebugOverlay: false,
         guardrails: { ...DEFAULT_SETTINGS.guardrails },
@@ -446,8 +465,8 @@ function loadPersistedSettings(): PipelineSettings {
       ttsSpeed,
       sttEngine: isLocalWhisperDisabled()
         ? 'webspeech'
-        : needsSttWebGpuMigration
-          ? baseDefaults.sttEngine
+        : needsSttWebGpuMigration || needsMacOsWhisperDefaultMigration
+          ? 'whisper'
           : (parsed.sttEngine ?? baseDefaults.sttEngine),
       whisperModelId:
         needsMobileSafeMigration || needsSttWebGpuMigration || needsWhisperBaseTaraMigration

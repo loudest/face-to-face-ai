@@ -412,9 +412,11 @@ export class ConversationOrchestrator {
     const restrictedMlxModel = getDefaultMlxModelForPersona(initPersona.id);
     const restrictedMlxVoice = getDefaultMlxVoiceForPersona(initPersona.id, restrictedMlxModel);
     const resolvedSttEngine =
-      !this.hasInjectedSTT && (isLocalWhisperDisabled() || restrictedPatch)
+      !this.hasInjectedSTT && isLocalWhisperDisabled()
         ? 'webspeech'
-        : initialSettings.sttEngine;
+        : !this.hasInjectedSTT && restrictedPatch
+          ? restrictedPatch.sttEngine
+          : initialSettings.sttEngine;
     const resolvedInputMode =
       !this.hasInjectedSTT && restrictedPatch
         ? normalizeRestrictedHostInputMode(initialSettings.inputMode)
@@ -435,9 +437,10 @@ export class ConversationOrchestrator {
         : { enabled: false, modelUrl: '', modelLibUrl: '' },
       sttEngine: resolvedSttEngine,
       inputMode: resolvedInputMode,
-      bargeInEnabled:
-        isSileroVadDisabled() || (!this.hasInjectedSTT && Boolean(restrictedPatch))
-          ? false
+      bargeInEnabled: isSileroVadDisabled()
+        ? false
+        : !this.hasInjectedSTT && restrictedPatch
+          ? restrictedPatch.bargeInEnabled
           : initialSettings.bargeInEnabled,
       ttsEngine:
         !this.hasInjectedTTS && restrictedPatch
@@ -1255,16 +1258,19 @@ export class ConversationOrchestrator {
         ? next.customGemma4Model
         : { enabled: false, modelUrl: '', modelLibUrl: '' },
       sttEngine:
-        !this.hasInjectedSTT && (isLocalWhisperDisabled() || restrictedPatch)
+        !this.hasInjectedSTT && isLocalWhisperDisabled()
           ? 'webspeech'
-          : next.sttEngine,
+          : !this.hasInjectedSTT && restrictedPatch
+            ? restrictedPatch.sttEngine
+            : next.sttEngine,
       inputMode:
         !this.hasInjectedSTT && restrictedPatch
           ? normalizeRestrictedHostInputMode(next.inputMode)
           : normalizeVoiceInputModeForPlatform(next.inputMode),
-      bargeInEnabled:
-        isSileroVadDisabled() || (!this.hasInjectedSTT && Boolean(restrictedPatch))
-          ? false
+      bargeInEnabled: isSileroVadDisabled()
+        ? false
+        : !this.hasInjectedSTT && restrictedPatch
+          ? restrictedPatch.bargeInEnabled
           : next.bargeInEnabled,
       ttsEngine:
         !this.hasInjectedTTS && restrictedPatch

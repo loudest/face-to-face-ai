@@ -76,6 +76,7 @@ import {
   isConstrainedMobileBrowser,
   isIOSDevice,
   isLocalWhisperDisabled,
+  isMacOSDevice,
   isSileroVadDisabled,
   isWebLLMModelCompatibleWithIOS,
   normalizeVoiceInputModeForPlatform,
@@ -4367,10 +4368,18 @@ describe('Custom Abliterated Gemma 4 WebLLM model support', () => {
       customGemma4Model: { enabled: false, modelUrl: '', modelLibUrl: '' },
     });
 
-    // Restricted-host defaults (when WebLLM + WebGL supported): Gemma 4, non-Whisper Web Speech STT, avatar default TTS
+    // Restricted-host defaults (when WebLLM + WebGL supported):
+    // - macOS: Gemma 4, local Whisper STT + Silero VAD, avatar default ZONOS3 TTS
+    // - non-macOS desktop: Gemma 4, non-Whisper Web Speech STT, avatar default ZONOS3 TTS
+    // - iOS (including iPad desktop UA): compact SmolLM2-360M, Web Speech STT, avatar default ZONOS3 TTS
     const desktopNav = {
       userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 15_0) AppleWebKit/537.36 Chrome/131.0.0.0',
       platform: 'MacIntel',
+      maxTouchPoints: 0,
+    };
+    const windowsDesktopNav = {
+      userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0',
+      platform: 'Win32',
       maxTouchPoints: 0,
     };
     const iosNav = {
@@ -4378,7 +4387,26 @@ describe('Custom Abliterated Gemma 4 WebLLM model support', () => {
       platform: 'iPhone',
       maxTouchPoints: 5,
     };
+    const ipadDesktopUaNav = {
+      userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 Safari/605.1.15',
+      platform: 'MacIntel',
+      maxTouchPoints: 5,
+    };
+    expect(isMacOSDevice(desktopNav)).toBe(true);
+    expect(isMacOSDevice(windowsDesktopNav)).toBe(false);
+    expect(isMacOSDevice(iosNav)).toBe(false);
+    expect(isMacOSDevice(ipadDesktopUaNav)).toBe(false);
+
     expect(getRestrictedHostCoreSettingsPatch(desktopNav)).toEqual({
+      llmEngine: 'webllm',
+      llmModelId: RESTRICTED_HOST_DEFAULT_LLM_MODEL_ID,
+      customGemma4Model: { enabled: false, modelUrl: '', modelLibUrl: '' },
+      sttEngine: 'whisper',
+      ttsEngine: 'zonos-webgpu',
+      inputMode: 'vad',
+      bargeInEnabled: true,
+    });
+    expect(getRestrictedHostCoreSettingsPatch(windowsDesktopNav)).toEqual({
       llmEngine: 'webllm',
       llmModelId: RESTRICTED_HOST_DEFAULT_LLM_MODEL_ID,
       customGemma4Model: { enabled: false, modelUrl: '', modelLibUrl: '' },
@@ -4397,7 +4425,9 @@ describe('Custom Abliterated Gemma 4 WebLLM model support', () => {
       inputMode: IOS_DEFAULT_INPUT_MODE,
       bargeInEnabled: false,
     });
-    expect(normalizeRestrictedHostInputMode('vad', desktopNav)).toBe('webspeech-live');
+    expect(normalizeRestrictedHostInputMode('vad', desktopNav)).toBe('vad');
+    expect(normalizeRestrictedHostInputMode('webspeech-live', desktopNav)).toBe('vad');
+    expect(normalizeRestrictedHostInputMode('vad', windowsDesktopNav)).toBe('webspeech-live');
     expect(normalizeRestrictedHostInputMode('vad', iosNav)).toBe('ptt');
     expect(normalizeRestrictedHostInputMode('text', desktopNav)).toBe('text');
 
