@@ -323,7 +323,9 @@ export function buildCompactMobileSystemPrompt(persona: PersonaPreset): string {
       ? 'warm, grounded, easygoing, with light dry humor'
       : persona.id === 'anna'
         ? 'warm, quick-witted, candid, and lively'
-        : 'warm, approachable, friendly, and engaging';
+        : persona.id === 'kiara'
+          ? 'soulful, warm, confident, perceptive, and effortlessly witty'
+          : 'warm, approachable, friendly, and engaging';
   return [
     `You are ${persona.name}, a ${personaTone} conversational companion on a live video call.`,
     'Answer the user directly in 1 to 2 short, natural spoken sentences.',
