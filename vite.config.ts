@@ -197,11 +197,37 @@ function parseLoopbackTarget(
   return { host, port };
 }
 
+const ALLOWED_PROXY_RESPONSE_CONTENT_TYPES = new Set([
+  'application/json',
+  'text/event-stream',
+  'application/x-ndjson',
+  'application/ndjson',
+  'text/plain',
+]);
+
+function isLoopbackHostHeader(hostHeader: string | undefined): boolean {
+  if (!hostHeader) return false;
+  const trimmed = hostHeader.trim().toLowerCase();
+  return /^(?:localhost|127\.0\.0\.1|\[::1\])(?::\d{1,5})?$/.test(trimmed);
+}
+
+function sanitizeProxyContentType(raw: string | string[] | undefined): string {
+  const first = Array.isArray(raw) ? raw[0] : raw;
+  if (!first) return 'application/octet-stream';
+  const mediaType = first.split(';')[0]?.trim().toLowerCase() ?? '';
+  if (ALLOWED_PROXY_RESPONSE_CONTENT_TYPES.has(mediaType)) {
+    return first;
+  }
+  return 'application/octet-stream';
+}
+
 function isAllowedProxyOperation(engine: ProxyEngine, method: string, upstreamPath: string): boolean {
-  const cleanPath = upstreamPath.split('?')[0];
+  if (upstreamPath.includes('?') || upstreamPath.includes('#')) {
+    return false;
+  }
   let decoded: string;
   try {
-    decoded = decodeURIComponent(cleanPath);
+    decoded = decodeURIComponent(upstreamPath);
   } catch {
     return false;
   }
@@ -249,6 +275,11 @@ function createLocalDevLlmProxyMiddleware(): Connect.NextHandleFunction {
       return;
     }
 
+    if (!isLoopbackHostHeader(req.headers.host)) {
+      writeProxyJson(res, 403, { error: 'Non-loopback Host header is blocked.' });
+      return;
+    }
+
     const sfs = String(req.headers['sec-fetch-site'] ?? '').trim().toLowerCase();
     if (sfs && sfs !== 'same-origin' && sfs !== 'none') {
       writeProxyJson(res, 403, { error: 'Cross-site proxy requests are blocked.' });
@@ -265,9 +296,9 @@ function createLocalDevLlmProxyMiddleware(): Connect.NextHandleFunction {
     }
 
     const method = (req.method ?? 'GET').toUpperCase();
-    const upstreamPath = `/${rest}${query}`;
-    if (!isAllowedProxyOperation(engine, method, upstreamPath)) {
-      writeProxyJson(res, 403, { error: 'Proxy route or method is not permitted.' });
+    const upstreamPath = `/${rest}`;
+    if (query || !isAllowedProxyOperation(engine, method, upstreamPath)) {
+      writeProxyJson(res, 403, { error: 'Proxy route, query string, or method is not permitted.' });
       return;
     }
 
@@ -284,9 +315,13 @@ function createLocalDevLlmProxyMiddleware(): Connect.NextHandleFunction {
     let bodyTooLarge = false;
 
     req.on('data', (chunk: Buffer) => {
+      if (bodyTooLarge) return;
       totalBytes += chunk.length;
       if (totalBytes > MAX_PROXY_BODY_BYTES) {
         bodyTooLarge = true;
+        if (!res.headersSent) {
+          writeProxyJson(res, 413, { error: 'Request body too large.' });
+        }
         req.destroy();
         return;
       }
@@ -294,8 +329,7 @@ function createLocalDevLlmProxyMiddleware(): Connect.NextHandleFunction {
     });
 
     req.on('end', () => {
-      if (bodyTooLarge) {
-        writeProxyJson(res, 413, { error: 'Request body too large.' });
+      if (bodyTooLarge || res.writableEnded) {
         return;
       }
 
@@ -333,9 +367,7 @@ function createLocalDevLlmProxyMiddleware(): Connect.NextHandleFunction {
               res.setHeader(k, v);
             }
             res.setHeader('X-Local-LLM-Proxy', '1');
-            if (upRes.headers['content-type']) {
-              res.setHeader('Content-Type', upRes.headers['content-type']);
-            }
+            res.setHeader('Content-Type', sanitizeProxyContentType(upRes.headers['content-type']));
             res.setHeader('Cache-Control', 'no-cache');
             res.setHeader('X-Accel-Buffering', 'no');
             res.statusCode = upRes.statusCode ?? 502;
@@ -344,6 +376,10 @@ function createLocalDevLlmProxyMiddleware(): Connect.NextHandleFunction {
           },
         );
         activeUpReq = upReq;
+
+        upReq.on('timeout', () => {
+          upReq.destroy(new Error('Local upstream request timed out.'));
+        });
 
         upReq.on('error', () => {
           attempt += 1;

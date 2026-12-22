@@ -1,12 +1,31 @@
 import type { ParsedToolCall } from './types';
 
+const MAX_TOOL_JSON_CHARS = 8_192;
+const MAX_PENDING_TOOL_BUFFER_CHARS = 16_384;
+const FORBIDDEN_PROTO_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+
+function stripPrototypePollutionKeys(value: unknown, depth = 0): unknown {
+  if (depth > 8 || value === null || typeof value !== 'object') {
+    return value;
+  }
+  if (Array.isArray(value)) {
+    return value.map((item) => stripPrototypePollutionKeys(item, depth + 1));
+  }
+  const clean: Record<string, unknown> = {};
+  for (const [key, val] of Object.entries(value as Record<string, unknown>)) {
+    if (FORBIDDEN_PROTO_KEYS.has(key)) continue;
+    clean[key] = stripPrototypePollutionKeys(val, depth + 1);
+  }
+  return clean;
+}
+
 function tryParseJsonObject(raw: string): Record<string, unknown> {
   const trimmed = raw.trim();
-  if (!trimmed) return {};
+  if (!trimmed || trimmed.length > MAX_TOOL_JSON_CHARS) return {};
   try {
     const parsed = JSON.parse(trimmed) as unknown;
     if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-      return parsed as Record<string, unknown>;
+      return stripPrototypePollutionKeys(parsed) as Record<string, unknown>;
     }
   } catch {
     // Fallback for single-quoted or trailing-comma JSON emitted by small local LLMs
@@ -16,7 +35,7 @@ function tryParseJsonObject(raw: string): Record<string, unknown> {
         .replace(/'([^'\\]*(\\.[^'\\]*)*)'/g, '"$1"');
       const parsed = JSON.parse(relaxed) as unknown;
       if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-        return parsed as Record<string, unknown>;
+        return stripPrototypePollutionKeys(parsed) as Record<string, unknown>;
       }
     } catch {
       // Ignore unparseable JSON
@@ -155,8 +174,8 @@ export class ToolCallParser {
         const closeTag = '</tool_call>';
         const closeIdx = this.buffer.toLowerCase().indexOf(closeTag);
         if (closeIdx === -1) {
-          if (isFinal) {
-            // Incomplete tag at end of stream: drop silently so raw XML is never spoken
+          if (isFinal || this.buffer.length > MAX_PENDING_TOOL_BUFFER_CHARS) {
+            // Incomplete or oversized tag: drop silently so raw XML is never spoken or buffered unboundedly
             this.buffer = '';
           }
           break;
@@ -220,7 +239,7 @@ export class ToolCallParser {
       if (this.buffer[cursor] === '{') {
         const jsonEnd = findBalancedJsonEnd(this.buffer, cursor);
         if (jsonEnd === -1) {
-          if (isFinal) {
+          if (isFinal || this.buffer.length > MAX_PENDING_TOOL_BUFFER_CHARS) {
             this.buffer = '';
           }
           break;

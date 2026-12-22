@@ -77,6 +77,58 @@ const EMOTION_PROFILES: Record<EmotionState, Record<string, number>> = {
   },
 };
 
+const MAX_EXTERNAL_AVATAR_BYTES = 100 * 1024 * 1024; // 100 MB cap for custom GLB/VRM blobs
+
+function assertSafeExternalModelUrl(rawUrl: string): void {
+  const trimmed = rawUrl.trim();
+  if (!trimmed) {
+    throw new Error('External avatar URL cannot be empty.');
+  }
+  // Allow same-origin relative paths (e.g. "/avatars/custom.glb"), rejecting protocol-relative "//"
+  if (trimmed.startsWith('/') && !trimmed.startsWith('//')) {
+    return;
+  }
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    throw new Error('Invalid external avatar URL.');
+  }
+  if (parsed.username || parsed.password) {
+    throw new Error('External avatar URLs must not contain embedded credentials.');
+  }
+  const isLoopbackHttp =
+    parsed.protocol === 'http:' &&
+    (parsed.hostname === 'localhost' ||
+      parsed.hostname === '127.0.0.1' ||
+      parsed.hostname === '[::1]' ||
+      parsed.hostname === '::1');
+  if (parsed.protocol !== 'https:' && parsed.protocol !== 'blob:' && !isLoopbackHttp) {
+    throw new Error('Blocked unsafe external avatar URL protocol.');
+  }
+}
+
+async function assertValidExternalAvatarBlob(blob: Blob): Promise<void> {
+  if (blob.size <= 0) {
+    throw new Error('Custom avatar file is empty.');
+  }
+  if (blob.size > MAX_EXTERNAL_AVATAR_BYTES) {
+    throw new Error('Custom avatar file exceeds the 100 MB safety limit.');
+  }
+  const headerBuf = await blob.slice(0, 4).arrayBuffer();
+  const header = new Uint8Array(headerBuf);
+  const isGlbMagic =
+    header.length >= 4 &&
+    header[0] === 0x67 && // 'g'
+    header[1] === 0x6c && // 'l'
+    header[2] === 0x54 && // 'T'
+    header[3] === 0x46; // 'F'
+  const isJsonStart = header.length >= 1 && (header[0] === 0x7b || header[0] === 0x20 || header[0] === 0x0a);
+  if (!isGlbMagic && !isJsonStart) {
+    throw new Error('Invalid avatar file format. Expected a valid .glb or .vrm binary (glTF header).');
+  }
+}
+
 interface ExternalModelState {
   format: 'glb' | 'vrm';
   label: string;
@@ -362,6 +414,12 @@ export class AvatarController implements IAvatarController {
   }> {
     if (!this.scene) {
       throw new Error('AvatarController is not mounted.');
+    }
+
+    if (typeof source === 'string') {
+      assertSafeExternalModelUrl(source);
+    } else {
+      await assertValidExternalAvatarBlob(source);
     }
 
     const url = typeof source === 'string' ? source : URL.createObjectURL(source);

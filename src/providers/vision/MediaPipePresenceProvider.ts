@@ -266,7 +266,7 @@ const MEDIAPIPE_CACHE_NAME = 'face-to-face-mediapipe-models-v1';
 
 async function verifySha256Hex(bytes: Uint8Array, expectedHex: string): Promise<boolean> {
   if (typeof crypto === 'undefined' || !crypto.subtle) {
-    return true;
+    return false;
   }
   const copy = new Uint8Array(bytes.byteLength);
   copy.set(bytes);

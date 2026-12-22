@@ -10,6 +10,12 @@ export interface LocalMemoryItem {
 }
 
 const MEMORY_STORAGE_KEY = 'face-to-face-agent-memory-v1';
+const MAX_MEMORIES = 100;
+const MAX_MEMORY_KEY_CHARS = 80;
+const MAX_MEMORY_CONTENT_CHARS = 500;
+const MAX_ACTIVE_REMINDERS = 25;
+const MAX_REMINDER_LABEL_CHARS = 120;
+const MAX_EXPR_DEPTH = 32;
 
 // In-memory fallback store for SSR/Node/Vitest environments without window.localStorage
 let fallbackMemories: LocalMemoryItem[] = [];
@@ -25,7 +31,30 @@ function readMemories(): LocalMemoryItem[] {
       if (!raw) return [];
       const parsed = JSON.parse(raw) as unknown;
       if (Array.isArray(parsed)) {
-        return parsed as LocalMemoryItem[];
+        const valid: LocalMemoryItem[] = [];
+        for (const entry of parsed) {
+          if (!entry || typeof entry !== 'object') continue;
+          const item = entry as Partial<LocalMemoryItem>;
+          if (
+            typeof item.id !== 'string' ||
+            typeof item.key !== 'string' ||
+            typeof item.content !== 'string' ||
+            typeof item.createdAt !== 'number' ||
+            !Number.isFinite(item.createdAt)
+          ) {
+            continue;
+          }
+          valid.push({
+            id: item.id.slice(0, 120),
+            key: item.key.slice(0, MAX_MEMORY_KEY_CHARS),
+            content: item.content.slice(0, MAX_MEMORY_CONTENT_CHARS),
+            category: typeof item.category === 'string' ? item.category.slice(0, 40) : 'general',
+            personaId: typeof item.personaId === 'string' ? item.personaId.slice(0, 40) : 'sarah',
+            createdAt: item.createdAt,
+          });
+          if (valid.length >= MAX_MEMORIES) break;
+        }
+        return valid;
       }
     }
   } catch {
@@ -86,16 +115,23 @@ export function evaluateSafeMathExpression(rawExpr: string): number {
     while (pos < expr.length && /\s/.test(expr[pos])) pos += 1;
   };
 
-  const parseExpression = (): number => {
-    let val = parseTerm();
+  const guardDepth = (depth: number) => {
+    if (depth > MAX_EXPR_DEPTH) {
+      throw new Error('Expression nesting depth exceeds safe limit.');
+    }
+  };
+
+  const parseExpression = (depth: number): number => {
+    guardDepth(depth);
+    let val = parseTerm(depth + 1);
     while (true) {
       skipSpaces();
       if (expr[pos] === '+') {
         pos += 1;
-        val += parseTerm();
+        val += parseTerm(depth + 1);
       } else if (expr[pos] === '-') {
         pos += 1;
-        val -= parseTerm();
+        val -= parseTerm(depth + 1);
       } else {
         break;
       }
@@ -103,21 +139,22 @@ export function evaluateSafeMathExpression(rawExpr: string): number {
     return val;
   };
 
-  const parseTerm = (): number => {
-    let val = parsePower();
+  const parseTerm = (depth: number): number => {
+    guardDepth(depth);
+    let val = parsePower(depth + 1);
     while (true) {
       skipSpaces();
       if (expr[pos] === '*') {
         pos += 1;
-        val *= parsePower();
+        val *= parsePower(depth + 1);
       } else if (expr[pos] === '/') {
         pos += 1;
-        const divisor = parsePower();
+        const divisor = parsePower(depth + 1);
         if (divisor === 0) throw new Error('Division by zero.');
         val /= divisor;
       } else if (expr[pos] === '%') {
         pos += 1;
-        const mod = parsePower();
+        const mod = parsePower(depth + 1);
         if (mod === 0) throw new Error('Modulo by zero.');
         val %= mod;
       } else {
@@ -127,35 +164,38 @@ export function evaluateSafeMathExpression(rawExpr: string): number {
     return val;
   };
 
-  const parsePower = (): number => {
-    let base = parseUnary();
+  const parsePower = (depth: number): number => {
+    guardDepth(depth);
+    let base = parseUnary(depth + 1);
     skipSpaces();
     if (expr[pos] === '^') {
       pos += 1;
-      const exp = parsePower();
+      const exp = parsePower(depth + 1);
       base = Math.pow(base, exp);
     }
     return base;
   };
 
-  const parseUnary = (): number => {
+  const parseUnary = (depth: number): number => {
+    guardDepth(depth);
     skipSpaces();
     if (expr[pos] === '+') {
       pos += 1;
-      return parseUnary();
+      return parseUnary(depth + 1);
     }
     if (expr[pos] === '-') {
       pos += 1;
-      return -parseUnary();
+      return -parseUnary(depth + 1);
     }
-    return parsePrimary();
+    return parsePrimary(depth + 1);
   };
 
-  const parsePrimary = (): number => {
+  const parsePrimary = (depth: number): number => {
+    guardDepth(depth);
     skipSpaces();
     if (expr[pos] === '(') {
       pos += 1;
-      const inner = parseExpression();
+      const inner = parseExpression(depth + 1);
       skipSpaces();
       if (expr[pos] !== ')') {
         throw new Error('Missing closing parenthesis.');
@@ -177,7 +217,7 @@ export function evaluateSafeMathExpression(rawExpr: string): number {
         throw new Error(`Unsupported symbol "${ident}".`);
       }
       pos += 1;
-      const arg = parseExpression();
+      const arg = parseExpression(depth + 1);
       skipSpaces();
       if (expr[pos] !== ')') {
         throw new Error(`Missing closing parenthesis for ${ident}().`);
@@ -215,7 +255,7 @@ export function evaluateSafeMathExpression(rawExpr: string): number {
     throw new Error(`Unexpected token at position ${pos}.`);
   };
 
-  const result = parseExpression();
+  const result = parseExpression(0);
   skipSpaces();
   if (pos < expr.length) {
     throw new Error(`Unexpected trailing input "${expr.slice(pos)}".`);
@@ -424,8 +464,8 @@ export function createBuiltinSkills(): IAgentSkill[] {
     },
     async execute(args, ctx) {
       const action = String(args.action ?? 'save').toLowerCase();
-      const key = String(args.key ?? '').trim();
-      const content = String(args.content ?? '').trim();
+      const key = String(args.key ?? '').trim().slice(0, MAX_MEMORY_KEY_CHARS);
+      const content = String(args.content ?? '').trim().slice(0, MAX_MEMORY_CONTENT_CHARS);
       const memories = readMemories();
 
       if (action === 'delete') {
@@ -519,9 +559,16 @@ export function createBuiltinSkills(): IAgentSkill[] {
         };
       }
 
+      if (activeReminders.size >= MAX_ACTIVE_REMINDERS) {
+        return {
+          ok: false,
+          summary: `Too many active timers (limit ${MAX_ACTIVE_REMINDERS}). Clear existing timers first.`,
+        };
+      }
       const rawSec = typeof args.seconds === 'number' ? args.seconds : 60;
       const seconds = Math.max(1, Math.min(14400, Math.round(rawSec)));
-      const label = String(args.label ?? 'Reminder').trim() || 'Reminder';
+      const label =
+        String(args.label ?? 'Reminder').trim().slice(0, MAX_REMINDER_LABEL_CHARS) || 'Reminder';
       const id = `rem-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
       const now = Date.now();
       const item: ActiveLocalReminder = {

@@ -30,6 +30,26 @@ function passesLuhn(digitsOnly: string): boolean {
   return sum % 10 === 0;
 }
 
+const MAX_INSPECT_INPUT_CHARS = 16_000;
+const MAX_CUSTOM_RULES_CHARS = 2_000;
+const MAX_CUSTOM_RULES_LINES = 20;
+const FORBIDDEN_PROTO_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+
+function sanitizePlainValue(value: unknown, depth = 0): unknown {
+  if (depth > 8 || value === null || typeof value !== 'object') {
+    return value;
+  }
+  if (Array.isArray(value)) {
+    return value.map((item) => sanitizePlainValue(item, depth + 1));
+  }
+  const clean: Record<string, unknown> = {};
+  for (const [key, val] of Object.entries(value as Record<string, unknown>)) {
+    if (FORBIDDEN_PROTO_KEYS.has(key)) continue;
+    clean[key] = sanitizePlainValue(val, depth + 1);
+  }
+  return clean;
+}
+
 const REDACTION_PATTERNS: RedactionPattern[] = [
   {
     code: 'SECRET_REDACTED',
@@ -42,7 +62,7 @@ const REDACTION_PATTERNS: RedactionPattern[] = [
     label: 'API key or token',
     placeholder: '[REDACTED_SECRET]',
     regex:
-      /\b(?:sk-(?:proj-|live-|test-)?[A-Za-z0-9_-]{16,}|gh[pousr]_[A-Za-z0-9]{20,}|AIza[0-9A-Za-z_-]{30,}|AKIA[0-9A-Z]{16}|xox[baprs]-[0-9A-Za-z-]{16,}|eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,})\b/g,
+      /\b(?:sk-(?:ant-|proj-|live-|test-)?[A-Za-z0-9_-]{16,}|github_pat_[A-Za-z0-9_]{20,}|gh[pousr]_[A-Za-z0-9]{20,}|AIza[0-9A-Za-z_-]{30,}|(?:AKIA|ASIA)[0-9A-Z]{16}|xox[baprs]-[0-9A-Za-z-]{16,}|eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,})\b/g,
   },
   {
     code: 'SECRET_REDACTED',
@@ -60,7 +80,7 @@ const REDACTION_PATTERNS: RedactionPattern[] = [
     code: 'PII_REDACTED',
     label: 'Payment card number',
     placeholder: '[REDACTED_CARD]',
-    regex: /\b(?:\d[ -]*?){13,19}\b/g,
+    regex: /\b(?:\d[ -]?){13,19}\b/g,
     validator: (m) => {
       const digits = m.replace(/\D/g, '');
       return digits.length >= 13 && digits.length <= 19 && passesLuhn(digits);
@@ -119,10 +139,11 @@ function applySensitiveRedaction(input: string): {
 }
 
 function canonicalizeArgs(args: Record<string, unknown>): string {
-  const keys = Object.keys(args).sort();
+  const sanitized = sanitizePlainValue(args) as Record<string, unknown>;
+  const keys = Object.keys(sanitized).sort();
   const ordered: Record<string, unknown> = {};
   for (const k of keys) {
-    ordered[k] = args[k];
+    ordered[k] = sanitized[k];
   }
   return JSON.stringify(ordered);
 }
@@ -151,8 +172,8 @@ function normalizeForSecurityScan(input: string): string {
 
 export class GuardrailsEngine {
   public inspectUserInput(rawText: string, config: GuardrailConfig): GuardrailDecision {
-    let sanitized = rawText;
-    const normalizedForScan = normalizeForSecurityScan(rawText);
+    let sanitized = rawText.slice(0, MAX_INSPECT_INPUT_CHARS);
+    const normalizedForScan = normalizeForSecurityScan(sanitized);
     const violations: GuardrailViolation[] = [];
 
     if (config.promptInjectionDefense) {
@@ -266,7 +287,7 @@ export class GuardrailsEngine {
     }
 
     // Normalize common small-LLM argument aliases before strict schema validation
-    const normalizedRawArgs: Record<string, unknown> = { ...rawArgs };
+    const normalizedRawArgs = sanitizePlainValue(rawArgs) as Record<string, unknown>;
     if (skill.id === 'memory_recall' && normalizedRawArgs.query === undefined) {
       for (const alias of ['q', 'keyword', 'keywords', 'search', 'term', 'topic', 'key', 'text']) {
         const candidate = normalizedRawArgs[alias];
@@ -421,9 +442,11 @@ export class GuardrailsEngine {
     ];
 
     const customLines = config.customGuardrailRules
+      .slice(0, MAX_CUSTOM_RULES_CHARS)
       .split(/\r?\n/)
-      .map((line) => line.trim())
-      .filter(Boolean);
+      .map((line) => line.replace(/[<>]/g, '').trim())
+      .filter(Boolean)
+      .slice(0, MAX_CUSTOM_RULES_LINES);
     for (const rule of customLines) {
       lines.push(rule.startsWith('-') ? rule : `- ${rule}`);
     }
