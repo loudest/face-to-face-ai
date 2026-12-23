@@ -157,8 +157,11 @@ export interface WebcamTrackingDebugBoxes {
   headBox: NormalizedBox;
   leftEyeBox: NormalizedBox;
   rightEyeBox: NormalizedBox;
+  mouthBox?: NormalizedBox;
   leftIris?: NormalizedPoint;
   rightIris?: NormalizedPoint;
+  lipOuterContour?: NormalizedPoint[];
+  lipInnerContour?: NormalizedPoint[];
 }
 
 export interface VisualPresenceData {

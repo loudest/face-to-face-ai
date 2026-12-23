@@ -1520,9 +1520,9 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
                 />
               </label>
               <div style={{ fontSize: '11px', color: 'var(--text-muted)', lineHeight: 1.4 }}>
-                Shows eye and head tracking boxes plus live emotion, expression, and lie-cue
-                telemetry in the camera widget. Disable to keep the camera preview clean while
-                tracking continues locally in the background.
+                Shows eye (green), lip/mouth (yellow-orange), and head (brown) tracking boxes plus
+                live emotion, expression, and lie-cue telemetry in the camera widget. Disable to
+                keep the camera preview clean while tracking continues locally in the background.
               </div>
             </div>
           )}

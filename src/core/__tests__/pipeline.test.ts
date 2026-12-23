@@ -3337,6 +3337,27 @@ describe('Webcam PiP debug boxes, mood/micro-expression footer, drag protection,
     for (const i of [263, 249, 390, 373, 374, 380, 381, 382, 362, 398, 384, 385, 386, 387, 388, 466]) {
       landmarks[i] = { x: i === 362 ? 0.55 : i === 263 ? 0.61 : 0.58, y: i === 386 ? 0.43 : 0.45 };
     }
+    // Place canonical outer and inner lip contour points in the lower face region
+    const outerLipIdx = [
+      61, 185, 40, 39, 37, 0, 267, 269, 270, 409, 291, 375, 321, 405, 314, 17, 84, 181, 91, 146,
+    ];
+    outerLipIdx.forEach((idx, pos) => {
+      const theta = (pos / outerLipIdx.length) * Math.PI * 2;
+      landmarks[idx] = {
+        x: 0.5 - Math.cos(theta) * 0.06,
+        y: 0.62 - Math.sin(theta) * 0.022,
+      };
+    });
+    const innerLipIdx = [
+      78, 191, 80, 81, 82, 13, 312, 311, 310, 415, 308, 324, 318, 402, 317, 14, 87, 178, 88, 95,
+    ];
+    innerLipIdx.forEach((idx, pos) => {
+      const theta = (pos / innerLipIdx.length) * Math.PI * 2;
+      landmarks[idx] = {
+        x: 0.5 - Math.cos(theta) * 0.042,
+        y: 0.62 - Math.sin(theta) * 0.012,
+      };
+    });
 
     const boxes = extractTrackingDebugBoxes(landmarks);
     expect(boxes).not.toBeNull();
@@ -3346,6 +3367,12 @@ describe('Webcam PiP debug boxes, mood/micro-expression footer, drag protection,
     expect(boxes!.rightEyeBox.x).toBeGreaterThanOrEqual(boxes!.headBox.x);
     expect(boxes!.leftIris).toEqual({ x: 0.58, y: 0.44 });
     expect(boxes!.rightIris).toEqual({ x: 0.42, y: 0.44 });
+    expect(boxes!.mouthBox).toBeDefined();
+    expect(boxes!.mouthBox!.y).toBeGreaterThan(boxes!.leftEyeBox.y);
+    expect(boxes!.mouthBox!.x).toBeGreaterThanOrEqual(boxes!.headBox.x);
+    expect(boxes!.mouthBox!.width).toBeLessThan(boxes!.headBox.width);
+    expect(boxes!.lipOuterContour).toHaveLength(20);
+    expect(boxes!.lipInnerContour).toHaveLength(20);
 
     // Projecting mirrored box onto object-fit: cover canvas flips X cleanly
     const projected = projectNormalizedBoxToCoverCanvas(

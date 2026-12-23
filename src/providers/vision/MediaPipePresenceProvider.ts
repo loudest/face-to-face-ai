@@ -20,6 +20,14 @@ const LEFT_EYE_LANDMARKS = [
   263, 249, 390, 373, 374, 380, 381, 382, 362, 398, 384, 385, 386, 387, 388, 466,
 ] as const;
 
+// Canonical MediaPipe Face Mesh outer and inner lip contour loops (ordered around the mouth)
+const OUTER_LIP_LANDMARKS = [
+  61, 185, 40, 39, 37, 0, 267, 269, 270, 409, 291, 375, 321, 405, 314, 17, 84, 181, 91, 146,
+] as const;
+const INNER_LIP_LANDMARKS = [
+  78, 191, 80, 81, 82, 13, 312, 311, 310, 415, 308, 324, 318, 402, 317, 14, 87, 178, 88, 95,
+] as const;
+
 interface LandmarkLike {
   x: number;
   y: number;
@@ -83,8 +91,9 @@ function computePaddedBox(
 }
 
 /**
- * Extracts normalized head and eye bounding boxes (+ iris centers) from MediaPipe Face Landmarker
- * points for the optional camera debug overlay (brown head box + small green eye boxes).
+ * Extracts normalized head, eye (+ iris centers), and lip/mouth bounding boxes from MediaPipe
+ * Face Landmarker points for the optional camera debug overlay (brown head box, small green
+ * eye boxes, and yellow/orange lip and mouth tracking box).
  */
 export function extractTrackingDebugBoxes(
   landmarks: readonly LandmarkLike[] | undefined | null,
@@ -129,6 +138,25 @@ export function extractTrackingDebugBoxes(
       height: fallbackEyeH,
     };
 
+  const outerLipPts = pickPoints(OUTER_LIP_LANDMARKS);
+  const innerLipPts = pickPoints(INNER_LIP_LANDMARKS);
+  const mouthPts = [...outerLipPts, ...innerLipPts];
+  const mouthBox =
+    computePaddedBox(mouthPts, 0.16, 0.16, 0.26, 0.26, 0.055, 0.036) ?? {
+      x: clamp01(headBox.x + headBox.width * 0.3),
+      y: clamp01(headBox.y + headBox.height * 0.68),
+      width: Math.max(0.055, headBox.width * 0.4),
+      height: Math.max(0.036, headBox.height * 0.14),
+    };
+
+  const toNormalizedContour = (pts: LandmarkLike[]): NormalizedPoint[] | undefined =>
+    pts.length >= 6
+      ? pts.map((pt) => ({ x: clamp01(pt.x), y: clamp01(pt.y) }))
+      : undefined;
+
+  const lipOuterContour = toNormalizedContour(outerLipPts);
+  const lipInnerContour = toNormalizedContour(innerLipPts);
+
   const rightIris: NormalizedPoint | undefined = landmarks[468]
     ? { x: clamp01(landmarks[468].x), y: clamp01(landmarks[468].y) }
     : undefined;
@@ -140,8 +168,11 @@ export function extractTrackingDebugBoxes(
     headBox,
     leftEyeBox,
     rightEyeBox,
+    mouthBox,
     leftIris,
     rightIris,
+    lipOuterContour,
+    lipInnerContour,
   };
 }
 
@@ -165,6 +196,19 @@ function lerpPoint(
     x: prev.x + (next.x - prev.x) * alpha,
     y: prev.y + (next.y - prev.y) * alpha,
   };
+}
+
+function lerpPoints(
+  prev: NormalizedPoint[] | undefined,
+  next: NormalizedPoint[] | undefined,
+  alpha: number,
+): NormalizedPoint[] | undefined {
+  if (!next || next.length === 0) return undefined;
+  if (!prev || prev.length !== next.length) return next;
+  return next.map((pt, idx) => ({
+    x: prev[idx].x + (pt.x - prev[idx].x) * alpha,
+    y: prev[idx].y + (pt.y - prev[idx].y) * alpha,
+  }));
 }
 
 export interface FacialExpressionScores {
@@ -1289,8 +1333,22 @@ export class MediaPipePresenceProvider implements IVisionPresenceProvider {
             headBox: lerpBox(this.smoothDebugBoxes.headBox, rawBoxes.headBox, boxAlpha),
             leftEyeBox: lerpBox(this.smoothDebugBoxes.leftEyeBox, rawBoxes.leftEyeBox, boxAlpha),
             rightEyeBox: lerpBox(this.smoothDebugBoxes.rightEyeBox, rawBoxes.rightEyeBox, boxAlpha),
+            mouthBox:
+              this.smoothDebugBoxes.mouthBox && rawBoxes.mouthBox
+                ? lerpBox(this.smoothDebugBoxes.mouthBox, rawBoxes.mouthBox, boxAlpha)
+                : rawBoxes.mouthBox,
             leftIris: lerpPoint(this.smoothDebugBoxes.leftIris, rawBoxes.leftIris, 0.55),
             rightIris: lerpPoint(this.smoothDebugBoxes.rightIris, rawBoxes.rightIris, 0.55),
+            lipOuterContour: lerpPoints(
+              this.smoothDebugBoxes.lipOuterContour,
+              rawBoxes.lipOuterContour,
+              0.55,
+            ),
+            lipInnerContour: lerpPoints(
+              this.smoothDebugBoxes.lipInnerContour,
+              rawBoxes.lipInnerContour,
+              0.55,
+            ),
           }
         : rawBoxes;
     } else {

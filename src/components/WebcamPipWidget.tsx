@@ -527,7 +527,16 @@ export const WebcamPipWidget: React.FC<WebcamPipWidgetProps> = ({
 
     const vw = video?.videoWidth || cssWidth;
     const vh = video?.videoHeight || cssHeight;
-    const { headBox, leftEyeBox, rightEyeBox, leftIris, rightIris } = visualPresence.debugBoxes;
+    const {
+      headBox,
+      leftEyeBox,
+      rightEyeBox,
+      mouthBox,
+      leftIris,
+      rightIris,
+      lipOuterContour,
+      lipInnerContour,
+    } = visualPresence.debugBoxes;
 
     // 1. Brown bounding box around the head
     const headRect = projectNormalizedBoxToCoverCanvas(headBox, vw, vh, cssWidth, cssHeight, true);
@@ -567,6 +576,85 @@ export const WebcamPipWidget: React.FC<WebcamPipWidgetProps> = ({
 
     drawEyeBox(leftEyeBox, leftIris);
     drawEyeBox(rightEyeBox, rightIris);
+
+    // 3. Yellow/orange bounding box around the mouth + live outer/inner lip tracking contours
+    if (mouthBox) {
+      const mouthRect = projectNormalizedBoxToCoverCanvas(
+        mouthBox,
+        vw,
+        vh,
+        cssWidth,
+        cssHeight,
+        true,
+      );
+      ctx.save();
+      ctx.lineJoin = 'round';
+      ctx.strokeStyle = 'rgba(0, 0, 0, 0.55)';
+      ctx.lineWidth = 3.3;
+      ctx.strokeRect(mouthRect.x, mouthRect.y, mouthRect.width, mouthRect.height);
+
+      const mouthGrad = ctx.createLinearGradient(
+        mouthRect.x,
+        mouthRect.y,
+        mouthRect.x + mouthRect.width,
+        mouthRect.y + mouthRect.height,
+      );
+      mouthGrad.addColorStop(0, '#facc15');
+      mouthGrad.addColorStop(1, '#f97316');
+      ctx.strokeStyle = mouthGrad;
+      ctx.lineWidth = 2.0;
+      ctx.strokeRect(mouthRect.x, mouthRect.y, mouthRect.width, mouthRect.height);
+
+      const drawLipLoop = (
+        contour: NormalizedPoint[] | undefined,
+        strokeStyle: string,
+        lineWidth: number,
+      ) => {
+        if (!contour || contour.length < 3) return;
+        ctx.beginPath();
+        contour.forEach((pt, idx) => {
+          const projected = projectNormalizedPointToCoverCanvas(
+            pt,
+            vw,
+            vh,
+            cssWidth,
+            cssHeight,
+            true,
+          );
+          if (idx === 0) {
+            ctx.moveTo(projected.x, projected.y);
+          } else {
+            ctx.lineTo(projected.x, projected.y);
+          }
+        });
+        ctx.closePath();
+        ctx.strokeStyle = strokeStyle;
+        ctx.lineWidth = lineWidth;
+        ctx.stroke();
+      };
+
+      drawLipLoop(lipOuterContour, 'rgba(253, 224, 71, 0.92)', 1.25);
+      drawLipLoop(lipInnerContour, 'rgba(251, 146, 60, 0.88)', 1.0);
+
+      // Highlight left/right mouth corners (landmarks #61 and #291 -> indices 0 and 10)
+      if (lipOuterContour && lipOuterContour.length >= 11) {
+        ctx.fillStyle = '#fef08a';
+        for (const cornerIdx of [0, 10]) {
+          const pt = projectNormalizedPointToCoverCanvas(
+            lipOuterContour[cornerIdx],
+            vw,
+            vh,
+            cssWidth,
+            cssHeight,
+            true,
+          );
+          ctx.beginPath();
+          ctx.arc(pt.x, pt.y, 1.8, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+      ctx.restore();
+    }
   }, [webcamEnabled, debugMode, visualPresence, webcamVideoRef, mediaBoxSize]);
 
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
@@ -866,7 +954,7 @@ export const WebcamPipWidget: React.FC<WebcamPipWidgetProps> = ({
           <canvas
             ref={debugCanvasRef}
             className="webcam-pip-debug-canvas"
-            aria-label="Eye and head tracking debug overlay"
+            aria-label="Eye, lip, mouth, and head tracking debug overlay"
           />
         )}
         {debugMode && visualPresence?.debugNote && !visualPresence.faceDetected && (
