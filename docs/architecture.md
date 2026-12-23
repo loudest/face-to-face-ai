@@ -122,8 +122,9 @@ Inside `executeLLMandTTSPipeline()`, text generation and voice synthesis overlap
 | `src/config/` | `personas.ts` (LLM catalog, voice presets, Sarah/Mark personas, defaults) and `zonos3Controls.ts` |
 | `src/components/AvatarStage.tsx` | Full-bleed 3D stage, bokeh preparation veil, webcam PiP preview, error banner, audio-unlock prompt, tool approval modal, and reminder alerts |
 | `src/components/TopHudBar.tsx` | Active persona pill, FSM status indicator, emotion chip, and Transcript drawer toggle |
-| `src/components/CallControlBar.tsx` | Persona switcher (`Sarah`/`Mark`), Start/End Call, Mute, VAD/PTT toggle, Camera toggle, Settings toggle, and live latency/FPS telemetry footer |
-| `src/components/PipelinePrepOverlay.tsx` | Sequential 4-stage pipeline loading overlay with per-stage device badges (`WEBGPU`/`WASM`/`LOCAL`) |
+| `src/components/AvatarSelectorScreen.tsx` | Image-based portrait lobby (`Sarah`, `Mark`, `Anna`, `Kiara`) on page load for launching calls |
+| `src/components/CallControlBar.tsx` | Start/End Call, consolidated Voice/Input pill (Mute + VAD/PTT/Web Speech/Text), Camera toggle, Settings toggle, and live FPS telemetry footer |
+| `src/components/PipelinePrepOverlay.tsx` | Shallow depth-of-field **Preparing Local AI** overlay with unified progress ring and collapsed **Local AI (LLM, Speech & TTS)** status card |
 | `src/components/TranscriptDrawer.tsx` | Live streaming transcript, mood/gesture chips, tool audit & guardrail badges, and manual text input |
 | `src/components/SettingsDrawer.tsx` | Collapsible sections for LLM, STT, TTS/Voice Shaper, VAD, Agentic Guardrails, System Diagnostics, and Cache management |
 | `src/components/ZonosVoiceShaper.tsx` | Interactive WHO pad, English/World Accent Atlas, Texture/Room/Delivery/Mood controls, presets, and Roll-a-Voice |
