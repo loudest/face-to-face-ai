@@ -49,12 +49,15 @@ On page load, Face to Face displays the portrait **Avatar Selection Lobby**. Tap
 3. After the initial download, weights are cached in Browser Cache Storage so subsequent calls load offline with zero network requests.
 4. Click **End Call** (or the top-left back arrow) to stop the microphone, unload all local models and WebGPU workers to free GPU memory, clear LLM conversation history and transcript state, and return to the avatar lobby.
 
-## 4. Speaking, Push-to-Talk, and Instant Barge-In
+## 4. Speaking, Push-to-Talk, Barge-In, and iOS Speaker / Earpiece
 
 - **Hands-Free VAD (default):** Speak naturally whenever the top-left HUD shows `Listening`. Silero VAD detects speech start and end automatically.
-- **Mid-Sentence Barge-In:** Start talking while Sarah or Mark is speaking or thinking. Audio fades out cleanly in ~20 ms, in-flight LLM and TTS generation cancels, the interrupted turn is labeled `Interrupted` in the transcript, and listening resumes immediately.
+- **Mid-Sentence Barge-In:** Start talking while the active persona is speaking or thinking. Audio fades out cleanly in ~20 ms, in-flight LLM and TTS generation cancels, the interrupted turn is labeled `Interrupted` in the transcript, and listening resumes immediately.
 - **Push-to-Talk / Input Mode & Mute:** Use the consolidated **Voice / Input** pill in the bottom dock: tap the microphone half to mute or unmute audio capture, and tap the mode half (`VAD`, `Push-to-Talk`, `Web Speech Live`, or `Text`) to switch input modes.
-- **iOS Speakerphone / Earpiece Toggle:** On iPhone and iPad, a dedicated **Speaker / Earpiece** icon button appears in the bottom call dock right between the Voice/Input pill and the Camera button, letting you switch hardware audio output between loudspeaker (`playback`) and phone earpiece (`play-and-record`) at any time during a call.
+- **iOS Speakerphone / Earpiece Toggle:** On iPhone and iPad, a dedicated **Speaker / Earpiece** icon button appears in the bottom call dock right between the consolidated **Voice / Input** pill and the **Camera** button, letting you switch hardware audio output before or during a call:
+  - **Speakerphone (default):** Highlighted blue speaker icon (`Volume2`). Routes audio to the bottom loudspeaker (or full-bandwidth Bluetooth A2DP) via the iOS `playback` audio session at full `1.0x` output gain, and displays `Speaker` in the bottom status strip.
+  - **Earpiece:** Highlighted amber ear icon (`Ear`). Switches the iOS audio session to `play-and-record` so playback routes to the top phone receiver when no headset is connected, applies comfortable ear-level headroom (`0.85x` master gain), and displays `Earpiece` in the bottom status strip.
+  - Your chosen output route persists automatically in browser `localStorage` across reloads.
 
 ## 5. Live Transcript and Typed Prompts
 
@@ -65,14 +68,16 @@ Click **Transcript** in the top-right corner to open the live conversation drawe
 - Type messages directly in the bottom input box to chat without a microphone (for example, in quiet environments or while testing).
 - Click **Clear** to reset the transcript and conversation history.
 
-## 6. Optional Local Webcam Presence, Emotions & Deception Cues
+## 6. Optional Local Webcam Presence: Lip Detection, Emotions & Lie Tracking
 
-Click the **Camera** icon in the bottom dock to opt in to strictly local face, eye, emotion, expression, and behavioral deception-cue tracking (MediaPipe `FaceLandmarker` at ~15 FPS; frames never leave your device):
+Click the **Camera** icon in the bottom dock to opt in to strictly local face, eye, lip, emotion, expression, and behavioral deception-cue tracking powered by MediaPipe `FaceLandmarker` at ~15 FPS (frames are processed entirely in browser memory and never leave your device):
 
-- A clean, draggable, corner-pinnable, resizable camera preview appears in the bottom-left corner.
-- Moving your eyes and head guides the persona's gaze and eye contact, and your live facial emotion (12 states: `neutral`, `happy`, `amused`, `frowning`, `concerned`, `surprised`, `focused`, `skeptical`, `stressed`, `angry`, `disgusted`, `sad`), active micro-expressions, and heuristic deception cues (gaze aversion, rolling blink-rate spikes, lip compression, asymmetric smirks, and micro-tension) drive avatar micro-expressions and conversational awareness.
-- Tracking telemetry overlays are hidden by default outside **Camera Debug Mode**. When **Camera Debug Mode** is enabled in Settings on a local development session, the widget overlays green eye boxes (with iris dots), a yellow/orange lip and mouth box (with outer and inner lip contours), a brown head box, live emotion and expression chips, and the `Steady / Guarded / Lie Cues` meter (an interactive behavioral-cue heuristic, not a scientific polygraph).
-- Toggle the Camera icon off to immediately stop all webcam tracks and shut off the hardware camera indicator light.
+- **Clean Preview & Widget Controls:** A draggable, corner-pinnable (bottom-left or bottom-right magnetic snap), resizable camera preview (`124px` to `520px`, persisted width, double-click the corner resize handle to reset) appears on stage. Outside **Camera Debug Mode**, all tracking boxes and telemetry readouts remain hidden so the preview stays clean while tracking continues locally in the background.
+- **Lip & Mouth Detection:** Tracks 20 outer lip and 20 inner lip Face Mesh landmarks to detect lip compression (`mouthPress`, `mouthRoll`, `mouthShrug`), lip pucker, asymmetric smirks, frowns, and jaw opening. In **Camera Debug Mode**, the preview draws a smoothed yellow-orange gradient bounding box around the mouth, live outer and inner lip contour loops, and mouth-corner anchor dots alongside the green eye boxes (with iris center dots) and brown head box.
+- **Emotion & Facial Expression Tracking:** Classifies 12 facial emotions (`neutral`, `happy`, `amused`, `frowning`, `concerned`, `surprised`, `focused`, `skeptical`, `stressed`, `angry`, `disgusted`, `sad`) with normalized confidence (`45%-99%`) and ranks active micro-expressions (`Genuine Smile`, `Polite Smile`, `Asymmetric Smirk`, `Raised Eyebrow`, `Wide Eyes`, `Jaw Drop`, `Nose Wrinkle`, `Lip Press`, `Lip Pucker`, `Puffed Cheeks`, `Frown`, `Brow Furrow`, `Brow Lift`, `Eye Squint`, `Gaze Aversion`, `Rapid Blinking`). Moving your head/eyes guides avatar eye contact, while detected emotions trigger reciprocal smiling, empathetic concern, eyebrow raises, and optional conversational awareness.
+- **Lie / Deception-Cue Tracking (Beta):** Combines concurrent behavioral micro-cues (gaze aversion and head turns, lip compression/roll, rolling 20-second blink-rate spikes against an adapting resting baseline, asymmetric smirks / facial asymmetry, masked non-Duchenne smiles, micro-tension, and nose sneers) into a smoothed `0-100%` cue meter with three levels: `Steady` (`0-33%`, green), `Guarded` (`34-61%`, amber), and `Lie Cues` (`62-100%`, rose). This is an interactive on-device behavioral-cue heuristic, not a scientific or clinical polygraph.
+- **Camera Debug Mode & Settings Toggles:** On local development sessions, open **Pipeline Settings -> Camera & Eye Tracking** to independently toggle **Emotion & Expression Tracking**, **Lie / Deception Cue Detection (Beta)**, and **Camera Debug Mode (Tracking Overlay & Telemetry)** (which reveals the eye, lip/mouth, and head boxes, live emotion/expression chips, and `Steady / Guarded / Lie Cues` score with rolling `bpm` blink rate).
+- **Instant Hardware Shutoff:** Toggle the Camera icon off at any time to stop all `MediaStreamTrack`s immediately and turn off the hardware camera indicator light.
 
 ## 7. Pipeline Settings & ZONOS3 Voice Shaper
 
@@ -94,4 +99,5 @@ The bottom metadata strip displays live local execution status:
 | :--- | :--- |
 | `100% On-Device` | Confirms strictly local browser execution with no cloud calls |
 | `FPS` | Live Three.js studio avatar frame rate (target `~60 FPS`) |
+| `Speaker` / `Earpiece` | Shown on iOS devices; blue `Speaker` indicates loudspeaker output and amber `Earpiece` indicates top phone receiver output |
 | `Interrupts` | Shown after one or more mid-sentence barge-ins during the session |

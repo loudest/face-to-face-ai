@@ -1,6 +1,6 @@
 # Face to Face: 100% In-Browser AI Persona
 
-A 100% in-browser, zero-cloud interactive face-to-face AI persona web application featuring **Sarah**, **Mark**, **Anna**, and **Kiara**. Speech recognition (Whisper WebGPU/WASM), language generation (WebLLM WebGPU or optional local Ollama / LM Studio), neural voice synthesis (**ZONOS3-Mini** running natively in WebGPU workers with hand-written WGSL shaders), Silero VAD barge-in, standalone local agentic skills and guardrails, optional webcam presence tracking, and 60 FPS studio facial animation run strictly inside your browser with zero backend server required. Zero audio, video, or text data ever leaves your device.
+A 100% in-browser, zero-cloud interactive face-to-face AI persona web application featuring **Sarah**, **Mark**, **Anna**, and **Kiara**. Speech recognition (Whisper WebGPU/WASM), language generation (WebLLM WebGPU or optional local Ollama / LM Studio), neural voice synthesis (**ZONOS3-Mini** running natively in WebGPU workers with hand-written WGSL shaders), Silero VAD barge-in, iOS speakerphone/earpiece audio routing, standalone local agentic skills and guardrails, optional webcam eye/lip/emotion/deception-cue tracking, and 60 FPS studio facial animation run strictly inside your browser with zero backend server required. Zero audio, video, or text data ever leaves your device.
 
 **Live Demo:** [https://face-to-face.loude.st](https://face-to-face.loude.st)
 
@@ -16,8 +16,8 @@ make run      # automatically runs `make setup` first if needed, then starts Vit
 
 1. Open `http://localhost:5173` (or try the [Live Demo](https://face-to-face.loude.st)) in Chrome 113+, Microsoft Edge 113+, or Safari/iPhone with WebGPU enabled.
 2. Select **Sarah**, **Mark**, **Anna**, or **Kiara** from the portrait lobby to launch a call (grant microphone access when prompted).
-3. Speak hands-free with automatic Silero VAD turn-taking and instant mid-sentence barge-in, or tap the consolidated **Voice / Input** pill to switch modes (**VAD**, **Push-to-Talk**, or **Text**) and type in the **Transcript** drawer.
-4. Use the **Camera** toggle for optional local webcam eye-contact, emotion, expression, and behavioral deception-cue tracking (keep the preview clean by default, or enable **Camera Debug Mode** locally to display green eye boxes, a yellow/orange lip and mouth tracking box, a brown head box, and live telemetry), the **Settings** drawer for WebLLM / Ollama / LM Studio and the ZONOS3 Voice Shaper, and **End Call** (or the top-left back arrow) to unload models, clear LLM conversation memory, and return to the avatar lobby.
+3. Speak hands-free with automatic Silero VAD turn-taking and instant mid-sentence barge-in, or tap the consolidated **Voice / Input** pill to switch modes (**VAD**, **Push-to-Talk**, or **Text**) and type in the **Transcript** drawer. On iPhone and iPad, tap the dedicated **Speaker / Earpiece** button in the bottom dock to switch hardware output between loudspeaker and phone earpiece at any time.
+4. Use the **Camera** toggle for optional local webcam eye-contact, lip and mouth detection, 12-state emotion and micro-expression tracking, and behavioral lie/deception-cue analysis (the camera preview stays clean by default; enable **Camera Debug Mode** locally in Settings to display green eye boxes with iris dots, a yellow-orange lip and mouth tracking box with outer and inner lip contours, a brown head box, and live emotion/expression/`Steady / Guarded / Lie Cues` telemetry). Open **Settings** for WebLLM / Ollama / LM Studio and the ZONOS3 Voice Shaper, and click **End Call** (or the top-left back arrow) to unload models, clear LLM conversation memory, and return to the avatar lobby.
 
 See the full **[Usage Guide](docs/usage.md)** (including individual 1080p MacBook 13" browser views of Sarah and Mark) for every control and workflow.
 
@@ -57,12 +57,12 @@ The documentation is organized by subsystem under [`docs/`](docs/README.md):
 | Document | Covers |
 | :--- | :--- |
 | [Documentation Index](docs/README.md) | Topic map and reading paths by role |
-| [Usage Guide](docs/usage.md) | Walkthrough of Sarah, Mark, Anna, and Kiara, avatar lobby, calls, barge-in, transcript, webcam, voice shaper, and telemetry |
+| [Usage Guide](docs/usage.md) | Walkthrough of Sarah, Mark, Anna, and Kiara, avatar lobby, calls, barge-in, iOS speaker/earpiece toggle, transcript, webcam lip/emotion/lie tracking, voice shaper, and telemetry |
 | [Setup & Development](docs/setup-and-development.md) | Prerequisites, hardware tiers, Node/Vite local dev hosting, `make` targets, static bundling, and optional local LLM setup |
-| [System Architecture](docs/architecture.md) | Thread/worker isolation, FSM transitions, turn isolation, barge-in, chunking, cue parsing, and UI components |
-| [Models, Providers & Personas](docs/models-and-providers.md) | Provider contracts, WebLLM model catalog, Ollama/LM Studio integration, Whisper STT, Silero VAD, webcam presence, and Sarah/Mark/Anna/Kiara presets |
-| [Voice Synthesis & Audio Pipeline](docs/voice-and-audio.md) | ZONOS3-Mini WebGPU workers, Voice Shaper steering controls, WSOLA time-stretching, pause compression, and studio vocal mastering |
-| [Avatar Rendering & Lip-Sync](docs/avatar-and-animation.md) | 2.5D photoreal shader portraits, procedural rig, GLB/VRM loading, acoustic-aligned visemes, and procedural micro-expressions |
+| [System Architecture](docs/architecture.md) | Thread/worker isolation, FSM transitions, turn isolation, barge-in, chunking, cue parsing, iOS audio-route handoff, and UI components |
+| [Models, Providers & Personas](docs/models-and-providers.md) | Provider contracts, WebLLM model catalog, Ollama/LM Studio integration, Whisper STT, Silero VAD, MediaPipe lip/emotion/deception tracking, and Sarah/Mark/Anna/Kiara presets |
+| [Voice Synthesis & Audio Pipeline](docs/voice-and-audio.md) | ZONOS3-Mini WebGPU workers, Voice Shaper steering controls, WSOLA time-stretching, pause compression, iOS speakerphone/earpiece routing, and studio vocal mastering |
+| [Avatar Rendering & Lip-Sync](docs/avatar-and-animation.md) | 2.5D photoreal shader portraits, procedural rig, GLB/VRM loading, acoustic-aligned visemes, and webcam-driven micro-expressions |
 | [Agent Skills & Guardrails](docs/agent-skills-and-guardrails.md) | Local agentic loop, inline tool protocol, built-in skills, prompt-injection defense, PII/secret redaction, and write approvals |
 | [Security & Offline Caching](docs/security-and-offline-caching.md) | COOP/COEP/CORP isolation headers, Vite local dev proxy hardening, static ML asset bundling, Browser Cache API, IndexedDB, and diagnostics |
 | [Testing & Verification](docs/testing-and-verification.md) | TypeScript type-checking, Vitest unit suites, and the end-to-end manual verification checklist |

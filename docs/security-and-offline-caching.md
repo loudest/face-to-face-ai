@@ -74,9 +74,9 @@ After the initial model download, Face to Face reloads completely offline from l
 | **Cache API** | `zonos3-web-models-v6` | ~920 MB ZONOS3-Mini backbone, ZAC-1 codec shards, voice embeddings, and `steer.gguf` |
 | **Cache API** | `face-to-face-mediapipe-models-v1` | SHA-256 verified MediaPipe `face_landmarker.task` (~3.7 MB) |
 | **IndexedDB** | `face-to-face-avatars-v1` (`avatars` store) | User-uploaded custom GLB/VRM avatar blobs keyed by `personaId` |
-| **`localStorage`** | `face-to-face-persona-settings-v1` | Persisted `PipelineSettings` (engines, models, voice shaper designs, VAD, guardrails) |
+| **`localStorage`** | `face-to-face-persona-settings-v1` | Persisted `PipelineSettings` (engines, models, voice shaper designs, iOS audio route, VAD, webcam tracking toggles, guardrails) |
 | **`localStorage`** | `face-to-face-agent-memory-v1` | Local notes saved by the `memory_save` skill (capped at 100 items) |
-| **`localStorage`** | `face-to-face-settings-sections-expanded-v1`, `face-to-face-zonos-shaper-inline-v1` | UI drawer collapse preferences |
+| **`localStorage`** | `face-to-face-settings-sections-expanded-v1`, `face-to-face-zonos-shaper-inline-v1`, `face-to-face-webcam-pip-width-v1` | UI drawer collapse and webcam preview width preferences |
 
 ## Client-Side Hardening & Input Validation
 

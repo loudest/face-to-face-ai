@@ -17,7 +17,7 @@ The visual stage runs a 60 FPS Three.js rendering loop (`src/avatar/AvatarContro
 
 | Mode | Implementation | Description |
 | :--- | :--- | :--- |
-| **`photoreal`** (default) | `src/avatar/PhotorealHumanAvatar.ts` | Sub-pixel calibrated 2.5D photographic shader portrait rig for Sarah and Mark |
+| **`photoreal`** (default) | `src/avatar/PhotorealHumanAvatar.ts` | Sub-pixel calibrated 2.5D photographic shader portrait rig for Sarah, Mark, Anna, and Kiara |
 | **`procedural`** | `src/avatar/ProceduralPersonaMesh.ts` | Built-in sculpted Three.js portrait head with real morph targets and canvas-generated iris textures |
 | **`glb` / `vrm`** | `GLTFLoader` + `@pixiv/three-vrm` | External user-uploaded 3D avatars with automatic detection of Oculus visemes, ARKit 52 blendshapes, VRM 0.x/1.0 presets, and head/neck/chest/eye bones |
 
@@ -25,7 +25,7 @@ Custom uploaded avatars are persisted per persona in IndexedDB (`face-to-face-av
 
 ### Photoreal 2.5D Shader Portrait (`PhotorealHumanAvatar.ts`)
 
-Each built-in persona ships six co-registered 1024x1024 studio keyframes in `public/avatars/{sarah,mark}/`:
+Each built-in persona ships six co-registered 1024x1024 studio keyframes in `public/avatars/{sarah,mark,anna,kiara}/`:
 - `neutral.jpg`, `blink.jpg`, `smile.jpg`, `viseme_aa.jpg`, `viseme_ee.jpg`, `viseme_oh.jpg`
 
 `PERSONA_PORTRAIT_CONFIGS` stores template-matched OpenGL UV coordinates (`leftEye`, `rightEye`, `mouth`, `faceCenter`, `chinY`, `shoulderY`) and per-viseme lip displacements (`dropAa`, `dropOh`, `dropEe`, `upperDrop*`, `roundOh`). The custom GLSL vertex shader creates:
@@ -60,4 +60,8 @@ Implemented across `src/avatar/PhonemeVisemeMapper.ts` and `GaplessAudioPlayer.s
   - Natural randomized blinking with occasional double-blinks.
   - Micro eye saccades and gentle breathing motion during silence.
   - Subtle thinking gaze shift while `ConversationState === 'THINKING'` before first audio arrives.
-- **Webcam Presence Mirroring**: When optional local webcam tracking is enabled, `updateVisualPresence()` guides eye contact and head tracking toward the user's `headX`/`headY` and softly mirrors their `smileScore`.
+- **Webcam Presence, Emotion & Deception-Cue Mirroring**: When optional local webcam tracking is enabled, `updateVisualPresence()` feeds `stepAnimation()` to guide eye contact and head tracking toward the user's `headX`/`headY`/`eyeX`/`eyeY` and drive live facial micro-expressions:
+  - **Reciprocal Smiling (`happy`, `amused`)**: Boosts `mouthSmile*`, `cheekSquint*`, `eyeSquint*` eye crinkle, and subtle outer-brow lift (with a playful head roll when `amused`).
+  - **Empathetic Concern (`frowning`, `concerned`, `stressed`, `sad`, `angry`, `disgusted`)**: Relaxes the resting smile, blends empathetic `mouthFrown*`, `browInnerUp`, and `browDown*`, and adds an attentive head tilt and pitch.
+  - **Perceptive Skepticism & High Deception Cues (`skeptical` or `deceptionCues.level === 'high'`)**: Triggers an asymmetric eyebrow raise (`browOuterUpRight`), subtle attentive eye squint, and a slight perceptive head roll.
+  - **Surprise, Focus & Micro-Brow Mirroring**: Mirrors `surprised` wide eyes and brow lift, `focused` brow furrow and squint, and continuous subtle user brow-lift motion.

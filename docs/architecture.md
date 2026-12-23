@@ -8,7 +8,8 @@ Face to Face is architected as a 100% client-side, full-duplex conversational pi
 flowchart LR
   subgraph MainThread["Main Thread (60 FPS UI + Three.js + Web Audio)"]
     MIC["Mic (AEC/NS/AGC) + Silero VAD"] -->|"16 kHz PCM + turnId"| ORCH["ConversationOrchestrator"]
-    CAM["Opt-in Webcam + MediaPipe (14 FPS)"] -->|"VisualPresenceData"| AVATAR["AvatarController (60 FPS)"]
+    CAM["Opt-in Webcam + MediaPipe (15 FPS)"] -->|"VisualPresenceData"| AVATAR["AvatarController (60 FPS)"]
+    CAM -->|"Emotion + Lie Cues (5s fresh)"| ORCH
     ORCH -->|"Guardrails + ToolCallParser"| AGENT["SkillRegistry & Approvals"]
     ORCH -->|"CueTagParser: [mood:*], [gesture:*]"| AVATAR
     ORCH -->|"ClauseChunker (unified up to 1600 chars)"| TTS_BRIDGE["ZonosWebGPUTTSProvider"]
@@ -102,6 +103,8 @@ Inside `executeLLMandTTSPipeline()`, text generation and voice synthesis overlap
 
 - **Starting a Call (`startCall`)**: Unlocks `AudioContext` synchronously on the user gesture, initializes Silero VAD (or Web Speech live capture), re-resumes `AudioContext` in case macOS/Bluetooth audio routing suspended playback, transitions to `LISTENING`, and speaks the active persona's greeting on a fresh transcript.
 - **Switching Personas (`switchPersona`)**: Cancels active turns, updates persona prompt/voice/speed/steering, resets chat history, and reloads the pipeline while passing `keepWarmTts: true` so the already-loaded ZONOS3-Mini WebGPU engine does not need to reload its ~920 MB weights.
+- **Webcam Visual Context (`updateVisualPresence` & `buildVisualPresencePromptNote`)**: Receives ~15 FPS `VisualPresenceData` from `MediaPipePresenceProvider` and injects a freshness-checked (5-second window), allowlist-validated, sanitized visual summary of live emotion, active expressions, and optional deception-cue readings into turn prompts when enabled in Settings.
+- **iOS Audio Output Routing (`setIosAudioOutputRoute` & `preparePlaybackAudioRoute`)**: Coordinates `navigator.audioSession` (`playback` for loudspeaker vs. `play-and-record` for top phone earpiece), `GaplessAudioPlayer.setAudioOutputRoute()` (`1.0x` speaker vs. `0.85x` earpiece gain headroom), and `AudioContext` suspend/resume transitions so users can toggle between speakerphone and earpiece cleanly on iOS before or during a call.
 - **Ending a Call (`endCall`)**: Disposes VAD, cancels active turns, and by default calls `unloadModels()`, which disposes WebLLM, Whisper STT (gracefully freeing ONNX/WebGPU buffers before terminating the worker), and both ZONOS3-Mini workers to release GPU VRAM immediately. Clicking **Start Call** again reloads cleanly from Browser Cache Storage.
 
 ## Status & UI Architecture
@@ -120,12 +123,13 @@ Inside `executeLLMandTTSPipeline()`, text generation and voice synthesis overlap
 | `src/audio/` | `GaplessAudioPlayer` (Web Audio mastering + scheduling) and `WsolaTimeStretch` |
 | `src/avatar/` | `AvatarController`, `PhotorealHumanAvatar`, `ProceduralPersonaMesh`, `PhonemeVisemeMapper` |
 | `src/config/` | `personas.ts` (LLM catalog, voice presets, Sarah/Mark personas, defaults) and `zonos3Controls.ts` |
-| `src/components/AvatarStage.tsx` | Full-bleed 3D stage, bokeh preparation veil, webcam PiP preview, error banner, audio-unlock prompt, tool approval modal, and reminder alerts |
+| `src/components/AvatarStage.tsx` | Full-bleed 3D stage, bokeh preparation veil, webcam PiP host, error banner, audio-unlock prompt, tool approval modal, and reminder alerts |
+| `src/components/WebcamPipWidget.tsx` | Draggable, corner-pinnable, resizable webcam preview with Camera Debug Mode overlay canvas (green eye boxes, yellow-orange lip/mouth box + lip contours, brown head box) and debug-gated emotion/expression/lie-cue telemetry |
 | `src/components/TopHudBar.tsx` | Active persona pill, FSM status indicator, emotion chip, and Transcript drawer toggle |
 | `src/components/AvatarSelectorScreen.tsx` | Image-based portrait lobby (`Sarah`, `Mark`, `Anna`, `Kiara`) on page load for launching calls |
-| `src/components/CallControlBar.tsx` | Start/End Call, consolidated Voice/Input pill (Mute + VAD/PTT/Web Speech/Text), Camera toggle, Settings toggle, and live FPS telemetry footer |
+| `src/components/CallControlBar.tsx` | Start/End Call, consolidated Voice/Input pill (Mute + VAD/PTT/Web Speech/Text), iOS Speakerphone/Earpiece toggle, Camera toggle, Settings toggle, and live FPS/`Speaker`/`Earpiece` telemetry footer |
 | `src/components/PipelinePrepOverlay.tsx` | Shallow depth-of-field **Preparing Local AI** overlay with unified progress ring and collapsed **Local AI (LLM, Speech & TTS)** status card |
 | `src/components/TranscriptDrawer.tsx` | Live streaming transcript, mood/gesture chips, tool audit & guardrail badges, and manual text input |
-| `src/components/SettingsDrawer.tsx` | Collapsible sections for LLM, STT, TTS/Voice Shaper, VAD, Agentic Guardrails, System Diagnostics, and Cache management |
+| `src/components/SettingsDrawer.tsx` | Collapsible sections for LLM, STT, TTS/Voice Shaper, VAD, Agentic Guardrails, Camera & Eye Tracking (Emotion, Lie Cues, Debug Mode), System Diagnostics, and Cache management |
 | `src/components/ZonosVoiceShaper.tsx` | Interactive WHO pad, English/World Accent Atlas, Texture/Room/Delivery/Mood controls, presets, and Roll-a-Voice |
 | `vite.config.ts` & `scripts/run-dev.sh` | Node/Vite local development hosting, COOP/COEP headers, static ML asset plugin, and optional local-dev loopback proxy |
