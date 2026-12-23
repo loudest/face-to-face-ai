@@ -1,3 +1,5 @@
+import React from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
 import { CueTagParser, stripCueTags } from '../CueTagParser';
 import {
@@ -14,7 +16,12 @@ import {
   sampleAcousticLipEnvelope,
   sampleVisemesAtTime,
 } from '../../avatar/PhonemeVisemeMapper';
-import { PERSONA_PORTRAIT_CONFIGS } from '../../avatar/PhotorealHumanAvatar';
+import {
+  PERSONA_PORTRAIT_CONFIGS,
+  getPersonaNeutralPortraitUrl,
+} from '../../avatar/PhotorealHumanAvatar';
+import { AvatarSelectorScreen } from '../../components/AvatarSelectorScreen';
+import { CallControlBar } from '../../components/CallControlBar';
 import { GaplessAudioPlayer } from '../../audio/GaplessAudioPlayer';
 import {
   compressLongSpeechPauses,
@@ -4876,6 +4883,59 @@ describe('Custom Abliterated Gemma 4 WebLLM model support', () => {
       } else {
         delete (globalThis as { FileSystemFileHandle?: unknown }).FileSystemFileHandle;
       }
+    }
+  });
+});
+
+describe('Avatar selection landing screen and conversation call bar', () => {
+  it('renders all persona portrait images on the avatar selector screen and removes avatar selection from CallControlBar', () => {
+    const lobbyHtml = renderToStaticMarkup(
+      React.createElement(AvatarSelectorScreen, {
+        personas: PERSONA_PRESETS,
+        settingsOpen: false,
+        onSelectAvatar: () => {},
+        onToggleSettings: () => {},
+      }),
+    );
+
+    for (const persona of PERSONA_PRESETS) {
+      const portraitUrl = getPersonaNeutralPortraitUrl(persona.id);
+      expect(portraitUrl).toBe(`/avatars/${persona.id}/neutral.jpg?v=7`);
+      expect(lobbyHtml).toContain(`src="${portraitUrl}"`);
+      expect(lobbyHtml).toContain(`Start call with ${persona.name}`);
+      expect(lobbyHtml).toContain(persona.name);
+    }
+
+    const callBarHtml = renderToStaticMarkup(
+      React.createElement(CallControlBar, {
+        state: 'LISTENING',
+        callActive: true,
+        isMuted: false,
+        micLevel: 0,
+        inputMode: 'vad',
+        pttPressed: false,
+        webcamEnabled: false,
+        settingsOpen: false,
+        telemetry: {
+          turnId: 1,
+          bargeInCount: 0,
+        },
+        fps: 60,
+        onToggleCall: () => {},
+        onToggleMute: () => {},
+        onToggleInputMode: () => {},
+        onPttDown: () => {},
+        onPttUp: () => {},
+        onToggleWebcam: () => {},
+        onToggleSettings: () => {},
+      }),
+    );
+
+    expect(callBarHtml).toContain('End Call');
+    expect(callBarHtml).not.toContain('persona-segmented');
+    expect(callBarHtml).not.toContain('Select AI persona');
+    for (const persona of PERSONA_PRESETS) {
+      expect(callBarHtml).not.toContain(persona.name);
     }
   });
 });

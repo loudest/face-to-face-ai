@@ -1,5 +1,5 @@
 import React from 'react';
-import { MessageSquareText } from 'lucide-react';
+import { ArrowLeft, MessageSquareText } from 'lucide-react';
 import type {
   ConversationState,
   EmotionState,
@@ -13,6 +13,7 @@ interface TopHudBarProps {
   emotion: EmotionState;
   transcriptOpen: boolean;
   onToggleTranscript: () => void;
+  onBackToLobby?: () => void;
 }
 
 function stateToDotClass(state: ConversationState): string {
@@ -57,11 +58,24 @@ export const TopHudBar: React.FC<TopHudBarProps> = ({
   emotion,
   transcriptOpen,
   onToggleTranscript,
+  onBackToLobby,
 }) => {
   const effectiveState: ConversationState = isPreparingPipeline ? 'LOADING_MODELS' : state;
   return (
     <header className="top-hud">
       <div className="top-hud-group top-hud-left">
+        {onBackToLobby && (
+          <button
+            type="button"
+            className="glass-button top-hud-back-btn"
+            onClick={onBackToLobby}
+            disabled={isPreparingPipeline}
+            aria-label="Back to avatar selection"
+            title="Return to avatar selection"
+          >
+            <ArrowLeft size={15} />
+          </button>
+        )}
         <div className="glass-pill top-hud-status-pill">
           <span className={`status-dot ${stateToDotClass(effectiveState)}`} />
           <strong className="top-hud-persona-name">{persona.name}</strong>

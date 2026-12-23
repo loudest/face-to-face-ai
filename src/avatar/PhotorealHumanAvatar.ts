@@ -608,6 +608,12 @@ export const AVATAR_KEYFRAMES = [
   'viseme_oh',
 ] as const;
 
+export function getPersonaNeutralPortraitUrl(personaId: string): string {
+  const normalizedId = normalizePersonaId(personaId);
+  const config = PERSONA_PORTRAIT_CONFIGS[normalizedId] ?? PERSONA_PORTRAIT_CONFIGS.sarah;
+  return `${config.basePath}/neutral.jpg?v=${AVATAR_ASSET_VERSION}`;
+}
+
 export function getPersonaAvatarUrls(personaId: string): string[] {
   const normalizedId = normalizePersonaId(personaId);
   const config = PERSONA_PORTRAIT_CONFIGS[normalizedId] ?? PERSONA_PORTRAIT_CONFIGS.sarah;

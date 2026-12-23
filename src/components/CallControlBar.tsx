@@ -15,14 +15,11 @@ import {
 } from 'lucide-react';
 import type {
   ConversationState,
-  PersonaPreset,
   TurnTelemetry,
   VoiceInputMode,
 } from '../core/types';
 
 interface CallControlBarProps {
-  personas: PersonaPreset[];
-  activePersonaId: string;
   state: ConversationState;
   isPreparingPipeline?: boolean;
   callActive: boolean;
@@ -37,7 +34,6 @@ interface CallControlBarProps {
   settingsOpen: boolean;
   telemetry: TurnTelemetry;
   fps: number;
-  onSelectPersona: (id: string) => void;
   onToggleCall: () => void;
   onToggleMute: () => void;
   onToggleInputMode: () => void;
@@ -48,8 +44,6 @@ interface CallControlBarProps {
 }
 
 export const CallControlBar: React.FC<CallControlBarProps> = ({
-  personas,
-  activePersonaId,
   state,
   isPreparingPipeline = false,
   callActive,
@@ -64,7 +58,6 @@ export const CallControlBar: React.FC<CallControlBarProps> = ({
   settingsOpen,
   telemetry,
   fps,
-  onSelectPersona,
   onToggleCall,
   onToggleMute,
   onToggleInputMode,
@@ -79,24 +72,6 @@ export const CallControlBar: React.FC<CallControlBarProps> = ({
   return (
     <div className="call-dock-wrap">
       <nav className="call-dock" aria-label="Call controls">
-        <div className="persona-segmented" role="tablist" aria-label="Select AI persona">
-          {personas.map((p) => (
-            <button
-              key={p.id}
-              type="button"
-              role="tab"
-              aria-selected={p.id === activePersonaId}
-              className={`persona-tab ${p.id === activePersonaId ? 'active' : ''}`}
-              onClick={() => onSelectPersona(p.id)}
-              title={`${p.name}: ${p.roleTitle}`}
-            >
-              {p.name}
-            </button>
-          ))}
-        </div>
-
-        <div className="dock-divider" />
-
         <div className="call-dock-actions">
           <button
             type="button"

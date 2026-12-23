@@ -57,6 +57,7 @@ import { AvatarController } from './avatar/AvatarController';
 import { MediaPipePresenceProvider } from './providers/vision/MediaPipePresenceProvider';
 import { reconcileWebLLMSettingsForPlatform } from './providers/llm/WebLLMProvider';
 import { AvatarStage } from './components/AvatarStage';
+import { AvatarSelectorScreen } from './components/AvatarSelectorScreen';
 import { TopHudBar } from './components/TopHudBar';
 import { CallControlBar } from './components/CallControlBar';
 import { TranscriptDrawer } from './components/TranscriptDrawer';
@@ -524,12 +525,14 @@ function loadPersistedSettings(): PipelineSettings {
 
 export const App: React.FC = () => {
   const [settings, setSettings] = useState<PipelineSettings>(loadPersistedSettings);
+  const [viewMode, setViewMode] = useState<'lobby' | 'call'>('lobby');
   const [transcriptOpen, setTranscriptOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [isStartingCall, setIsStartingCall] = useState(false);
   const [pttPressed, setPttPressed] = useState(false);
   const [fps, setFps] = useState(60);
   const [dismissedError, setDismissedError] = useState<string | null>(null);
+  const callSessionIdRef = useRef(0);
 
   const [diagnostics, setDiagnostics] = useState<HardwareDiagnosticsReport | null>(null);
   const [cacheSummary, setCacheSummary] = useState<CacheStorageSummary | null>(null);
@@ -621,6 +624,9 @@ export const App: React.FC = () => {
     }
   }, [settings]);
 
+  const activePersonaIdRef = useRef(settings.activePersonaId);
+  activePersonaIdRef.current = settings.activePersonaId;
+
   // Mount Three.js canvas host & attach AvatarController to Orchestrator
   const handleMountCanvas = useCallback(
     (container: HTMLDivElement | null) => {
@@ -629,21 +635,14 @@ export const App: React.FC = () => {
       if (container) {
         avatar.mount(container);
         orch.attachAvatar(avatar);
-        void avatar.applyPersona(settings.activePersonaId, null);
+        void avatar.applyPersona(activePersonaIdRef.current, null);
       } else {
         orch.attachAvatar(null);
         avatar.unmount();
       }
     },
-    [settings.activePersonaId],
+    [],
   );
-
-  // Sync active persona visual model when switching personas
-  useEffect(() => {
-    const avatar = avatarRef.current;
-    if (!avatar) return;
-    void avatar.applyPersona(settings.activePersonaId, null);
-  }, [settings.activePersonaId]);
 
   // Spacebar shortcut for Push-to-Talk mode
   useEffect(() => {
@@ -722,59 +721,96 @@ export const App: React.FC = () => {
     [refreshCaches],
   );
 
-  const handleSelectPersona = useCallback(
+  const handleReturnToLobby = useCallback(async () => {
+    callSessionIdRef.current += 1;
+    const orch = orchestratorRef.current!;
+    if (settings.webcamPresenceEnabled) {
+      await visionRef.current?.dispose();
+      setVisualPresence(null);
+      avatarRef.current?.updateVisualPresence(null);
+      setSettings((prev) => ({ ...prev, webcamPresenceEnabled: false }));
+    }
+    if (orch.getSnapshot().callActive || orch.getSnapshot().state !== 'UNINITIALIZED') {
+      await orch.endCall();
+    }
+    setTranscriptOpen(false);
+    setSettingsOpen(false);
+    setIsStartingCall(false);
+    setViewMode('lobby');
+  }, [settings.webcamPresenceEnabled]);
+
+  const handleSelectAvatarAndStartCall = useCallback(
     async (personaId: string) => {
-      // Unlock AudioContext synchronously before async persona reload
-      orchestratorRef.current?.unlockAudio();
+      if (isStartingCall) return;
+      const orch = orchestratorRef.current!;
+      // Unlock Web Audio synchronously inside the avatar tap/click gesture BEFORE
+      // async model bootstrapping (which can exceed browser user-activation timeouts).
+      orch.unlockAudio();
+
       const normalizedId = normalizePersonaId(personaId);
-      setSettings((prev) => {
-        const nextModel = getDefaultMlxModelForPersona(normalizedId);
-        return {
-          ...prev,
-          activePersonaId: normalizedId,
-          mlxAudioModel: nextModel,
-          mlxAudioVoice: getDefaultMlxVoiceForPersona(normalizedId, nextModel),
-          ttsSpeed: getDefaultTempoForPersona(normalizedId),
-          systemPrompt: getDefaultSystemPromptForPersona(normalizedId),
-        };
-      });
+      const nextModel = getDefaultMlxModelForPersona(normalizedId);
+      const nextSettings: PipelineSettings = {
+        ...settings,
+        activePersonaId: normalizedId,
+        mlxAudioModel: nextModel,
+        mlxAudioVoice: getDefaultMlxVoiceForPersona(normalizedId, nextModel),
+        ttsSpeed: getDefaultTempoForPersona(normalizedId),
+        systemPrompt: getDefaultSystemPromptForPersona(normalizedId),
+      };
+
+      const sessionId = ++callSessionIdRef.current;
+      setSettings(nextSettings);
+      setSettingsOpen(false);
+      setTranscriptOpen(false);
+      setDismissedError(null);
+      setViewMode('call');
+      setIsStartingCall(true);
+
       try {
-        await orchestratorRef.current?.switchPersona(normalizedId, { reloadModels: true });
+        await orch.switchPersona(normalizedId, { reloadModels: false });
+        if (sessionId !== callSessionIdRef.current) return;
+        await orch.bootstrapModels(nextSettings);
+        if (sessionId !== callSessionIdRef.current) return;
         await refreshCaches();
+        if (sessionId !== callSessionIdRef.current) return;
+        await orch.startCall(true);
       } catch {
         // Error surfaced cleanly in Orchestrator snapshot
+      } finally {
+        if (sessionId === callSessionIdRef.current) {
+          setIsStartingCall(false);
+        }
       }
     },
-    [refreshCaches],
+    [isStartingCall, settings, refreshCaches],
   );
 
   const handleToggleCall = useCallback(async () => {
     const orch = orchestratorRef.current!;
     if (snapshot.callActive) {
-      if (settings.webcamPresenceEnabled) {
-        await visionRef.current?.dispose();
-        setVisualPresence(null);
-        avatarRef.current?.updateVisualPresence(null);
-        setSettings((prev) => ({ ...prev, webcamPresenceEnabled: false }));
-      }
-      await orch.endCall();
+      await handleReturnToLobby();
     } else {
       // Unlock Web Audio synchronously inside the Start Call click gesture BEFORE
       // async model bootstrapping (which can exceed browser user-activation timeouts).
       orch.unlockAudio();
+      const sessionId = ++callSessionIdRef.current;
       setIsStartingCall(true);
       try {
         // Always load (when unloaded) or reload (when already ready) all local pipeline models on Start Call
         await orch.bootstrapModels(settings);
+        if (sessionId !== callSessionIdRef.current) return;
         await refreshCaches();
+        if (sessionId !== callSessionIdRef.current) return;
         await orch.startCall(true);
       } catch {
         // Error surfaced in snapshot
       } finally {
-        setIsStartingCall(false);
+        if (sessionId === callSessionIdRef.current) {
+          setIsStartingCall(false);
+        }
       }
     }
-  }, [snapshot.callActive, settings, refreshCaches]);
+  }, [snapshot.callActive, settings, refreshCaches, handleReturnToLobby]);
 
   const handleSendText = useCallback(
     async (text: string) => {
@@ -921,41 +957,101 @@ export const App: React.FC = () => {
 
   return (
     <main className="app-shell">
-      <AvatarStage
-        persona={activePersona}
-        state={snapshot.state}
-        isPreparingPipeline={isPreparingPipeline}
-        includeVadInPrep={isStartingCall}
-        modelProgress={snapshot.modelProgress}
-        interimUserText={snapshot.interimUserText}
-        audioBlocked={snapshot.audioBlocked}
-        onUnlockAudio={() => orchestratorRef.current?.unlockAudio()}
-        lastError={visibleError}
-        onDismissError={() => setDismissedError(snapshot.lastError)}
-        pendingApproval={snapshot.pendingApproval}
-        onResolveApproval={(approvalId, approved) =>
-          orchestratorRef.current?.resolvePendingToolApproval(approvalId, approved)
-        }
-        triggeredReminder={snapshot.triggeredReminder}
-        onDismissReminder={() => orchestratorRef.current?.dismissTriggeredReminder()}
-        onMountCanvas={handleMountCanvas}
-        webcamEnabled={settings.webcamPresenceEnabled}
-        webcamDebugOverlay={settings.webcamDebugOverlay}
-        webcamVideoRef={webcamVideoRef}
-        visualPresence={visualPresence}
-      />
+      {viewMode === 'lobby' ? (
+        <AvatarSelectorScreen
+          personas={PERSONA_PRESETS}
+          disabled={mobileUnsupported || isStartingCall}
+          settingsOpen={settingsOpen}
+          onSelectAvatar={(id) => void handleSelectAvatarAndStartCall(id)}
+          onToggleSettings={() => {
+            setSettingsOpen((prev) => !prev);
+            setTranscriptOpen(false);
+          }}
+        />
+      ) : (
+        <>
+          <AvatarStage
+            persona={activePersona}
+            state={snapshot.state}
+            isPreparingPipeline={isPreparingPipeline}
+            includeVadInPrep={isStartingCall}
+            modelProgress={snapshot.modelProgress}
+            interimUserText={snapshot.interimUserText}
+            audioBlocked={snapshot.audioBlocked}
+            onUnlockAudio={() => orchestratorRef.current?.unlockAudio()}
+            lastError={visibleError}
+            onDismissError={() => setDismissedError(snapshot.lastError)}
+            pendingApproval={snapshot.pendingApproval}
+            onResolveApproval={(approvalId, approved) =>
+              orchestratorRef.current?.resolvePendingToolApproval(approvalId, approved)
+            }
+            triggeredReminder={snapshot.triggeredReminder}
+            onDismissReminder={() => orchestratorRef.current?.dismissTriggeredReminder()}
+            onMountCanvas={handleMountCanvas}
+            webcamEnabled={settings.webcamPresenceEnabled}
+            webcamDebugOverlay={settings.webcamDebugOverlay}
+            webcamVideoRef={webcamVideoRef}
+            visualPresence={visualPresence}
+          />
 
-      <TopHudBar
-        persona={activePersona}
-        state={snapshot.state}
-        isPreparingPipeline={isPreparingPipeline}
-        emotion={snapshot.activeEmotion}
-        transcriptOpen={transcriptOpen}
-        onToggleTranscript={() => {
-          setTranscriptOpen((prev) => !prev);
-          setSettingsOpen(false);
-        }}
-      />
+          <TopHudBar
+            persona={activePersona}
+            state={snapshot.state}
+            isPreparingPipeline={isPreparingPipeline}
+            emotion={snapshot.activeEmotion}
+            transcriptOpen={transcriptOpen}
+            onToggleTranscript={() => {
+              setTranscriptOpen((prev) => !prev);
+              setSettingsOpen(false);
+            }}
+            onBackToLobby={() => void handleReturnToLobby()}
+          />
+
+          <CallControlBar
+            state={snapshot.state}
+            isPreparingPipeline={isPreparingPipeline}
+            callActive={snapshot.callActive}
+            isMuted={snapshot.isMuted}
+            micLevel={snapshot.micLevel}
+            inputMode={settings.inputMode}
+            vadDisabledOnDevice={vadDisabledOnDevice}
+            webSpeechCaptureActive={vadDisabledOnDevice || settings.sttEngine === 'webspeech'}
+            startCallDisabled={mobileUnsupported}
+            pttPressed={pttPressed}
+            webcamEnabled={settings.webcamPresenceEnabled}
+            settingsOpen={settingsOpen}
+            telemetry={snapshot.telemetry}
+            fps={fps}
+            onToggleCall={handleToggleCall}
+            onToggleMute={handleToggleMute}
+            onToggleInputMode={handleToggleInputMode}
+            onPttDown={() => {
+              orchestratorRef.current?.unlockAudio();
+              setPttPressed(true);
+              orchestratorRef.current?.startPushToTalk();
+            }}
+            onPttUp={() => {
+              setPttPressed(false);
+              orchestratorRef.current?.stopPushToTalk();
+            }}
+            onToggleWebcam={handleToggleWebcam}
+            onToggleSettings={() => {
+              setSettingsOpen((prev) => !prev);
+              setTranscriptOpen(false);
+            }}
+          />
+
+          <TranscriptDrawer
+            open={transcriptOpen}
+            persona={activePersona}
+            state={snapshot.state}
+            entries={snapshot.transcript}
+            onSendText={(text) => void handleSendText(text)}
+            onClear={() => orchestratorRef.current?.clearTranscript()}
+            onClose={() => setTranscriptOpen(false)}
+          />
+        </>
+      )}
 
       {mobileUnsupported && mobileCompatibility && (
         <section
@@ -1007,53 +1103,6 @@ export const App: React.FC = () => {
           </div>
         </section>
       )}
-
-      <CallControlBar
-        personas={PERSONA_PRESETS}
-        activePersonaId={settings.activePersonaId}
-        state={snapshot.state}
-        isPreparingPipeline={isPreparingPipeline}
-        callActive={snapshot.callActive}
-        isMuted={snapshot.isMuted}
-        micLevel={snapshot.micLevel}
-        inputMode={settings.inputMode}
-        vadDisabledOnDevice={vadDisabledOnDevice}
-        webSpeechCaptureActive={vadDisabledOnDevice || settings.sttEngine === 'webspeech'}
-        startCallDisabled={mobileUnsupported}
-        pttPressed={pttPressed}
-        webcamEnabled={settings.webcamPresenceEnabled}
-        settingsOpen={settingsOpen}
-        telemetry={snapshot.telemetry}
-        fps={fps}
-        onSelectPersona={handleSelectPersona}
-        onToggleCall={handleToggleCall}
-        onToggleMute={handleToggleMute}
-        onToggleInputMode={handleToggleInputMode}
-        onPttDown={() => {
-          orchestratorRef.current?.unlockAudio();
-          setPttPressed(true);
-          orchestratorRef.current?.startPushToTalk();
-        }}
-        onPttUp={() => {
-          setPttPressed(false);
-          orchestratorRef.current?.stopPushToTalk();
-        }}
-        onToggleWebcam={handleToggleWebcam}
-        onToggleSettings={() => {
-          setSettingsOpen((prev) => !prev);
-          setTranscriptOpen(false);
-        }}
-      />
-
-      <TranscriptDrawer
-        open={transcriptOpen}
-        persona={activePersona}
-        state={snapshot.state}
-        entries={snapshot.transcript}
-        onSendText={(text) => void handleSendText(text)}
-        onClear={() => orchestratorRef.current?.clearTranscript()}
-        onClose={() => setTranscriptOpen(false)}
-      />
 
       <SettingsDrawer
         open={settingsOpen}
