@@ -1724,12 +1724,28 @@ export class ConversationOrchestrator {
 
   /**
    * Unloads all active local pipeline models (LLM, Whisper STT, ZONOS3-Mini WebGPU TTS)
-   * to release GPU VRAM, Web Workers, and Metal unified memory cleanly.
+   * and clears LLM chat memory, transcript, and call state cleanly.
    */
   public async unloadModels(): Promise<void> {
+    this.bootstrapSeq += 1;
     this.chatHistory = [];
     this.spokenGreetingContext = null;
+    this.transcript = [];
+    this.interimUserText = '';
+    this.lastError = null;
+    this.audioBlocked = false;
+    this.isMuted = false;
+    this.vad.setMuted(false);
+    this.activeTurnId = 0;
+    this.telemetry = { turnId: 0, bargeInCount: 0 };
+    this.activeEmotion = this.persona.defaultMood;
+    this.avatar?.setEmotion(this.activeEmotion);
+    this.audioPlayer.resetStreamState();
+    clearAllLocalReminders();
+    this.activeReminders = [];
+    this.triggeredReminder = null;
 
+    await this.llm.resetChat().catch(() => {});
     await Promise.all([
       this.llm.dispose().catch(() => {}),
       this.stt.dispose().catch(() => {}),
@@ -1749,6 +1765,9 @@ export class ConversationOrchestrator {
 
   public async endCall(options?: { unloadModels?: boolean }): Promise<void> {
     const shouldUnload = options?.unloadModels ?? true;
+    if (shouldUnload) {
+      this.bootstrapSeq += 1;
+    }
     this.callActive = false;
     this.micSuspendOwnerTurnId = null;
     this.captureAudioSessionActive = false;
@@ -1756,6 +1775,7 @@ export class ConversationOrchestrator {
     this.clearPendingWebSpeechRearm();
     this.interimUserText = '';
     this.cancelActiveTurn('end-call');
+    this.audioPlayer.resetStreamState();
     this.stt.stopLiveRecognition?.();
     this.stt.stopPushToTalkRecognition?.();
     await this.vad.dispose();

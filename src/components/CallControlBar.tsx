@@ -98,63 +98,82 @@ export const CallControlBar: React.FC<CallControlBarProps> = ({
             <span>{isLoadingModels ? 'Preparing...' : callActive ? 'End Call' : 'Start Call'}</span>
           </button>
 
-          <button
-            type="button"
-            className={`dock-icon-btn ${isMuted ? 'muted' : ''}`}
-            disabled={!callActive}
-            onClick={onToggleMute}
-            aria-label={isMuted ? 'Unmute microphone' : 'Mute microphone'}
-            title={isMuted ? 'Unmute microphone' : 'Mute microphone'}
+          <div
+            className={`dock-voice-input-pill ${isMuted ? 'is-muted' : ''} ${
+              inputMode === 'vad' || inputMode === 'webspeech-live' ? 'is-live' : ''
+            }`}
+            role="group"
+            aria-label="Voice and input mode controls"
             style={{
               boxShadow:
                 micGlowSize > 1 ? `0 0 0 ${micGlowSize}px rgba(52, 211, 153, 0.22)` : undefined,
             }}
           >
-            {isMuted ? <MicOff size={18} /> : <Mic size={18} />}
-          </button>
+            <button
+              type="button"
+              className={`dock-voice-mute-btn ${isMuted ? 'muted' : ''}`}
+              disabled={!callActive}
+              onClick={onToggleMute}
+              aria-label={isMuted ? 'Unmute microphone' : 'Mute microphone'}
+              title={isMuted ? 'Unmute microphone' : 'Mute microphone'}
+            >
+              {isMuted ? <MicOff size={16} /> : <Mic size={16} />}
+            </button>
 
-          <button
-            type="button"
-            className={`glass-button dock-mode-btn ${inputMode === 'vad' || inputMode === 'webspeech-live' ? 'active' : ''}`}
-            onClick={onToggleInputMode}
-            title={
-              vadDisabledOnDevice
-                ? 'Silero VAD is disabled on iOS. Tap to cycle alternatives: Push-to-Talk (Web Speech), Live Web Speech Dictation, or Text Chat'
-                : webSpeechCaptureActive
-                  ? 'Using Browser Web Speech Recognition. Click to cycle: Live Web Speech Dictation, Push-to-Talk, or Text Chat'
-                  : 'Switch between Hands-Free Silero VAD and Push-to-Talk'
-            }
-          >
-            {inputMode === 'vad' ? (
-              <Radio size={14} />
-            ) : inputMode === 'webspeech-live' ? (
-              <Mic size={14} />
-            ) : inputMode === 'text' ? (
-              <MessageSquare size={14} />
-            ) : (
-              <Hand size={14} />
-            )}
-            <span className="dock-mode-label-full">
-              {inputMode === 'vad'
-                ? 'Hands-Free VAD'
-                : inputMode === 'webspeech-live'
-                  ? 'Web Speech Live'
-                  : inputMode === 'text'
-                    ? 'Text Chat'
-                    : vadDisabledOnDevice
-                      ? 'Push-to-Talk (iOS)'
-                      : 'Push-to-Talk'}
-            </span>
-            <span className="dock-mode-label-short">
-              {inputMode === 'vad'
-                ? 'VAD'
-                : inputMode === 'webspeech-live'
-                  ? 'Voice'
-                  : inputMode === 'text'
-                    ? 'Text'
-                    : 'PTT'}
-            </span>
-          </button>
+            <span className="dock-voice-pill-sep" aria-hidden="true" />
+
+            <button
+              type="button"
+              className={`dock-voice-mode-btn ${
+                inputMode === 'vad' || inputMode === 'webspeech-live' ? 'active' : ''
+              }`}
+              onClick={onToggleInputMode}
+              aria-label={`Switch input mode (current: ${
+                inputMode === 'vad'
+                  ? 'Hands-Free VAD'
+                  : inputMode === 'webspeech-live'
+                    ? 'Web Speech Live'
+                    : inputMode === 'text'
+                      ? 'Text Chat'
+                      : 'Push-to-Talk'
+              })`}
+              title={
+                vadDisabledOnDevice
+                  ? 'Silero VAD is disabled on iOS. Tap to cycle alternatives: Push-to-Talk (Web Speech), Live Web Speech Dictation, or Text Chat'
+                  : webSpeechCaptureActive
+                    ? 'Using Browser Web Speech Recognition. Click to cycle: Live Web Speech Dictation, Push-to-Talk, or Text Chat'
+                    : 'Switch between Hands-Free Silero VAD and Push-to-Talk'
+              }
+            >
+              {inputMode === 'vad' ? (
+                <Radio size={14} />
+              ) : inputMode === 'text' ? (
+                <MessageSquare size={14} />
+              ) : inputMode === 'ptt' ? (
+                <Hand size={14} />
+              ) : null}
+              <span className="dock-mode-label-full">
+                {inputMode === 'vad'
+                  ? 'Hands-Free VAD'
+                  : inputMode === 'webspeech-live'
+                    ? 'Web Speech Live'
+                    : inputMode === 'text'
+                      ? 'Text Chat'
+                      : vadDisabledOnDevice
+                        ? 'Push-to-Talk (iOS)'
+                        : 'Push-to-Talk'}
+              </span>
+              <span className="dock-mode-label-short">
+                {inputMode === 'vad'
+                  ? 'VAD'
+                  : inputMode === 'webspeech-live'
+                    ? 'Voice'
+                    : inputMode === 'text'
+                      ? 'Text'
+                      : 'PTT'}
+              </span>
+            </button>
+          </div>
 
           <div className="dock-divider" />
 

@@ -899,6 +899,8 @@ export class WebLLMProvider implements ILLMProvider {
     this._loadedModelId = null;
     this._loadedModelSignature = null;
     if (this.engine) {
+      await this.interrupt();
+      await this.resetChat();
       try {
         await this.engine.unload();
       } catch {

@@ -730,9 +730,7 @@ export const App: React.FC = () => {
       avatarRef.current?.updateVisualPresence(null);
       setSettings((prev) => ({ ...prev, webcamPresenceEnabled: false }));
     }
-    if (orch.getSnapshot().callActive || orch.getSnapshot().state !== 'UNINITIALIZED') {
-      await orch.endCall();
-    }
+    await orch.endCall();
     setTranscriptOpen(false);
     setSettingsOpen(false);
     setIsStartingCall(false);

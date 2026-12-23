@@ -742,14 +742,17 @@ describe('ConversationOrchestrator FSM & Barge-In Isolation', () => {
       isReady: true,
       loadedModelId: 'Llama-3.2-1B-Instruct-q4f16_1-MLC',
       init: vi.fn(async () => {}),
-      generateStream: vi.fn(async (opts) => ({
-        turnId: opts.turnId,
-        fullText: '',
-        ttftMs: 1,
-        totalMs: 1,
-        tokensGenerated: 0,
-        aborted: false,
-      })),
+      generateStream: vi.fn(async (opts) => {
+        opts.onToken('[mood:warm] Got it.', opts.turnId);
+        return {
+          turnId: opts.turnId,
+          fullText: '[mood:warm] Got it.',
+          ttftMs: 1,
+          totalMs: 1,
+          tokensGenerated: 3,
+          aborted: false,
+        };
+      }),
       interrupt: vi.fn(async () => {}),
       resetChat: vi.fn(async () => {}),
       dispose: vi.fn(async () => {}),
@@ -1242,14 +1245,17 @@ describe('ConversationOrchestrator FSM & Barge-In Isolation', () => {
       isReady: true,
       loadedModelId: 'Llama-3.2-1B-Instruct-q4f16_1-MLC',
       init: vi.fn(async () => {}),
-      generateStream: vi.fn(async (opts) => ({
-        turnId: opts.turnId,
-        fullText: '',
-        ttftMs: 1,
-        totalMs: 1,
-        tokensGenerated: 0,
-        aborted: false,
-      })),
+      generateStream: vi.fn(async (opts) => {
+        opts.onToken('[mood:warm] Got it.', opts.turnId);
+        return {
+          turnId: opts.turnId,
+          fullText: '[mood:warm] Got it.',
+          ttftMs: 1,
+          totalMs: 1,
+          tokensGenerated: 3,
+          aborted: false,
+        };
+      }),
       interrupt: vi.fn(async () => {}),
       resetChat: vi.fn(async () => {}),
       dispose: vi.fn(async () => {}),
@@ -1272,31 +1278,42 @@ describe('ConversationOrchestrator FSM & Barge-In Isolation', () => {
       tts: mockTts,
     });
 
-    // 1. Initial load & call start
+    // 1. Initial load, call start, and a conversation turn to populate LLM memory & transcript
     await orch.bootstrapModels();
     await orch.startCall(false);
+    await orch.sendTextTurn('Remember my secret word is pineapple.');
     expect(orch.getSnapshot().state).toBe('LISTENING');
     expect(orch.getSnapshot().callActive).toBe(true);
+    expect(orch.getSnapshot().transcript.length).toBeGreaterThan(0);
     expect(mockLlm.init).toHaveBeenCalledTimes(1);
     expect(mockStt.init).toHaveBeenCalledTimes(1);
     expect(mockTts.init).toHaveBeenCalledTimes(1);
 
-    // 2. End Call must unload all local pipeline models and reset state to UNINITIALIZED
+    // 2. End Call must unload all local pipeline models, reset LLM memory/transcript, and reset state to UNINITIALIZED
     await orch.endCall();
     const afterEnd = orch.getSnapshot();
     expect(afterEnd.callActive).toBe(false);
     expect(afterEnd.state).toBe('UNINITIALIZED');
+    expect(afterEnd.transcript).toEqual([]);
+    expect(afterEnd.telemetry).toEqual({ turnId: 0, bargeInCount: 0 });
+    expect(afterEnd.isMuted).toBe(false);
+    expect(afterEnd.lastError).toBeNull();
     expect(afterEnd.modelProgress.llm.status).toBe('idle');
     expect(afterEnd.modelProgress.stt.status).toBe('idle');
     expect(afterEnd.modelProgress.tts.status).toBe('idle');
     expect(mockVad.dispose).toHaveBeenCalledTimes(1);
+    expect(mockLlm.resetChat).toHaveBeenCalled();
     expect(mockLlm.dispose).toHaveBeenCalledTimes(1);
     expect(mockStt.dispose).toHaveBeenCalledTimes(1);
     expect(mockTts.dispose).toHaveBeenCalledTimes(1);
 
-    // 3. Starting again loads all models fresh and enters LISTENING
+    // 3. Starting again loads all models fresh and LLM receives only the new turn (prior memory cleared)
     await orch.bootstrapModels();
     await orch.startCall(false);
+    await orch.sendTextTurn('What was my word?');
+    const secondCallMessages = (mockLlm.generateStream as ReturnType<typeof vi.fn>).mock.calls[1]?.[0]
+      ?.messages as Array<{ role: string; content: string }>;
+    expect(secondCallMessages.some((m) => m.content.includes('pineapple'))).toBe(false);
     expect(orch.getSnapshot().state).toBe('LISTENING');
     expect(mockLlm.init).toHaveBeenCalledTimes(2);
     expect(mockStt.init).toHaveBeenCalledTimes(2);
@@ -4932,6 +4949,7 @@ describe('Avatar selection landing screen and conversation call bar', () => {
     );
 
     expect(callBarHtml).toContain('End Call');
+    expect(callBarHtml).toContain('dock-voice-input-pill');
     expect(callBarHtml).not.toContain('persona-segmented');
     expect(callBarHtml).not.toContain('Select AI persona');
     for (const persona of PERSONA_PRESETS) {
