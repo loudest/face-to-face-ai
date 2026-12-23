@@ -430,12 +430,13 @@ export const WebcamPipWidget: React.FC<WebcamPipWidgetProps> = ({
       height: parent?.clientHeight ?? (typeof window !== 'undefined' ? window.innerHeight : 720),
     };
     const rect = pip?.getBoundingClientRect();
+    const footerEstimate = debugMode ? WEBCAM_PIP_FOOTER_ESTIMATE_PX : 0;
     const widgetSize: Size2D = {
       width: rect && rect.width > 0 ? rect.width : customWidth ?? 192,
       height:
         rect && rect.height > 0
           ? rect.height
-          : Math.round((customWidth ?? 192) * WEBCAM_PIP_ASPECT) + WEBCAM_PIP_FOOTER_ESTIMATE_PX,
+          : Math.round((customWidth ?? 192) * WEBCAM_PIP_ASPECT) + footerEstimate,
     };
     return {
       pip,
@@ -445,7 +446,7 @@ export const WebcamPipWidget: React.FC<WebcamPipWidgetProps> = ({
       pinInsets: computeResponsiveInsets(stageSize.width),
       dragInsets: computeDragBoundsInsets(stageSize.width),
     };
-  }, [customWidth]);
+  }, [customWidth, debugMode]);
 
   // Observe live video container size so debug tracking boxes redraw immediately when resized
   useEffect(() => {
@@ -776,12 +777,15 @@ export const WebcamPipWidget: React.FC<WebcamPipWidgetProps> = ({
     setSnapPreview(null);
   };
 
-  const reading = emotionTrackingEnabled
-    ? describeUserMoodAndMicroExpression(visualPresence)
-    : null;
-  const deceptionDisplay = lieDetectionEnabled
-    ? describeDeceptionCueDisplay(visualPresence)
-    : null;
+  const showTrackingDetails = debugMode;
+  const reading =
+    showTrackingDetails && emotionTrackingEnabled
+      ? describeUserMoodAndMicroExpression(visualPresence)
+      : null;
+  const deceptionDisplay =
+    showTrackingDetails && lieDetectionEnabled
+      ? describeDeceptionCueDisplay(visualPresence)
+      : null;
   const customMediaHeight =
     customWidth !== null ? Math.round(customWidth * WEBCAM_PIP_ASPECT) : undefined;
 
@@ -799,11 +803,39 @@ export const WebcamPipWidget: React.FC<WebcamPipWidgetProps> = ({
   };
 
   const deceptionBorderClass =
-    deceptionDisplay?.level === 'high'
+    showTrackingDetails && deceptionDisplay?.level === 'high'
       ? 'is-deception-high'
-      : deceptionDisplay?.level === 'elevated'
+      : showTrackingDetails && deceptionDisplay?.level === 'elevated'
         ? 'is-deception-elevated'
         : '';
+
+  const pinControls = (
+    <span
+      className={`webcam-pip-pin-controls ${showTrackingDetails ? '' : 'is-overlay'}`}
+      onPointerDown={(e) => e.stopPropagation()}
+    >
+      <button
+        type="button"
+        className={`webcam-pip-pin-btn ${pinMode === 'pin-bottom-left' ? 'active' : ''}`}
+        onClick={() => handlePinCorner('pin-bottom-left')}
+        title="Pin camera widget to lower left"
+        aria-label="Pin camera widget to lower left"
+        aria-pressed={pinMode === 'pin-bottom-left'}
+      >
+        <CornerDownLeft size={11} />
+      </button>
+      <button
+        type="button"
+        className={`webcam-pip-pin-btn ${pinMode === 'pin-bottom-right' ? 'active' : ''}`}
+        onClick={() => handlePinCorner('pin-bottom-right')}
+        title="Pin camera widget to lower right"
+        aria-label="Pin camera widget to lower right"
+        aria-pressed={pinMode === 'pin-bottom-right'}
+      >
+        <CornerDownRight size={11} />
+      </button>
+    </span>
+  );
 
   return (
     <div
@@ -842,6 +874,7 @@ export const WebcamPipWidget: React.FC<WebcamPipWidgetProps> = ({
             Debug: {visualPresence.debugNote}
           </div>
         )}
+        {!showTrackingDetails && pinControls}
         <div
           className={`webcam-pip-resize-handle corner-${resizeCorner}`}
           role="slider"
@@ -858,60 +891,38 @@ export const WebcamPipWidget: React.FC<WebcamPipWidgetProps> = ({
         />
       </div>
 
-      <div className="webcam-pip-footer">
-        <span
-          className="webcam-pip-mood"
-          style={{ color: reading?.color ?? 'var(--text-secondary)' }}
-          title={
-            reading
-              ? `${reading.mood}${reading.confidence !== null ? ` (${reading.confidence}%)` : ''} - ${reading.microExpression}`
-              : undefined
-          }
-        >
-          {reading ? (
-            <>
-              <span
-                className="webcam-pip-status-dot"
-                style={{ backgroundColor: reading.color }}
-                aria-hidden="true"
-              />
-              <span className="webcam-pip-mood-label">{reading.mood}</span>
-              <span className="webcam-pip-mood-sep" aria-hidden="true">
-                ·
-              </span>
-              <span className="webcam-pip-micro-label">{reading.microExpression}</span>
-            </>
-          ) : null}
-        </span>
-
-        <span
-          className="webcam-pip-pin-controls"
-          onPointerDown={(e) => e.stopPropagation()}
-        >
-          <button
-            type="button"
-            className={`webcam-pip-pin-btn ${pinMode === 'pin-bottom-left' ? 'active' : ''}`}
-            onClick={() => handlePinCorner('pin-bottom-left')}
-            title="Pin camera widget to lower left"
-            aria-label="Pin camera widget to lower left"
-            aria-pressed={pinMode === 'pin-bottom-left'}
+      {showTrackingDetails && (
+        <div className="webcam-pip-footer">
+          <span
+            className="webcam-pip-mood"
+            style={{ color: reading?.color ?? 'var(--text-secondary)' }}
+            title={
+              reading
+                ? `${reading.mood}${reading.confidence !== null ? ` (${reading.confidence}%)` : ''} - ${reading.microExpression}`
+                : undefined
+            }
           >
-            <CornerDownLeft size={11} />
-          </button>
-          <button
-            type="button"
-            className={`webcam-pip-pin-btn ${pinMode === 'pin-bottom-right' ? 'active' : ''}`}
-            onClick={() => handlePinCorner('pin-bottom-right')}
-            title="Pin camera widget to lower right"
-            aria-label="Pin camera widget to lower right"
-            aria-pressed={pinMode === 'pin-bottom-right'}
-          >
-            <CornerDownRight size={11} />
-          </button>
-        </span>
-      </div>
+            {reading ? (
+              <>
+                <span
+                  className="webcam-pip-status-dot"
+                  style={{ backgroundColor: reading.color }}
+                  aria-hidden="true"
+                />
+                <span className="webcam-pip-mood-label">{reading.mood}</span>
+                <span className="webcam-pip-mood-sep" aria-hidden="true">
+                  ·
+                </span>
+                <span className="webcam-pip-micro-label">{reading.microExpression}</span>
+              </>
+            ) : null}
+          </span>
 
-      {(reading || deceptionDisplay) && (
+          {pinControls}
+        </div>
+      )}
+
+      {showTrackingDetails && (reading || deceptionDisplay) && (
         <div className="webcam-pip-telemetry">
           {reading && reading.expressions.length > 0 && (
             <div

@@ -712,13 +712,14 @@ export const App: React.FC = () => {
 
   const handleApplySettings = useCallback(
     async (next: PipelineSettings) => {
-      const localEndpointsAllowed = getHostFeatureFlags().localLlmEndpoints;
+      const flags = getHostFeatureFlags();
       const normalized: PipelineSettings = {
         ...next,
-        llmEngine: localEndpointsAllowed ? next.llmEngine : 'webllm',
+        llmEngine: flags.localLlmEndpoints ? next.llmEngine : 'webllm',
         sttEngine: isLocalWhisperDisabled() ? 'webspeech' : next.sttEngine,
         inputMode: normalizeVoiceInputModeForPlatform(next.inputMode),
         bargeInEnabled: isSileroVadDisabled() ? false : next.bargeInEnabled,
+        webcamDebugOverlay: flags.pipelineSettings ? next.webcamDebugOverlay : false,
       };
       setSettings(normalized);
       try {
@@ -1001,7 +1002,7 @@ export const App: React.FC = () => {
             onDismissReminder={() => orchestratorRef.current?.dismissTriggeredReminder()}
             onMountCanvas={handleMountCanvas}
             webcamEnabled={settings.webcamPresenceEnabled}
-            webcamDebugOverlay={settings.webcamDebugOverlay}
+            webcamDebugOverlay={hostFlags.pipelineSettings && settings.webcamDebugOverlay}
             webcamEmotionTrackingEnabled={settings.webcamEmotionTrackingEnabled}
             webcamLieDetectionEnabled={settings.webcamLieDetectionEnabled}
             webcamVideoRef={webcamVideoRef}

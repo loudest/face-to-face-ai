@@ -1511,7 +1511,7 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
               </div>
 
               <label className="toggle-row" style={{ marginTop: '6px' }}>
-                <span>Camera Debug Mode (Eye & Head Boxes)</span>
+                <span>Camera Debug Mode (Tracking Overlay & Telemetry)</span>
                 <input
                   id="set-webcam-debug"
                   type="checkbox"
@@ -1520,8 +1520,9 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
                 />
               </label>
               <div style={{ fontSize: '11px', color: 'var(--text-muted)', lineHeight: 1.4 }}>
-                Shows small green tracking boxes around your eyes, a brown box around your head,
-                and live blink rate in the camera widget. Disable to hide tracking boxes.
+                Shows eye and head tracking boxes plus live emotion, expression, and lie-cue
+                telemetry in the camera widget. Disable to keep the camera preview clean while
+                tracking continues locally in the background.
               </div>
             </div>
           )}

@@ -5164,20 +5164,41 @@ describe('Webcam emotion tracking, expression extraction, and lie/deception cue 
     expect(fullHtml).toContain('34 bpm');
     expect(fullHtml).toContain('is-deception-high');
 
-    // Hiding both toggles omits emotion chips and deception cue meter cleanly
-    const minimalHtml = renderToStaticMarkup(
+    // In non-debug mode (debugMode: false), hide all tracking details even when tracking toggles are on
+    const nonDebugHtml = renderToStaticMarkup(
       React.createElement(WebcamPipWidget, {
         webcamEnabled: true,
         debugMode: false,
+        emotionTrackingEnabled: true,
+        lieDetectionEnabled: true,
+        webcamVideoRef: { current: null },
+        visualPresence: presence,
+      }),
+    );
+    expect(nonDebugHtml).not.toContain('Skeptical');
+    expect(nonDebugHtml).not.toContain('Asymmetric Smirk');
+    expect(nonDebugHtml).not.toContain('Lip Press');
+    expect(nonDebugHtml).not.toContain('Lie Cues');
+    expect(nonDebugHtml).not.toContain('74%');
+    expect(nonDebugHtml).not.toContain('webcam-pip-footer');
+    expect(nonDebugHtml).not.toContain('webcam-pip-telemetry');
+    expect(nonDebugHtml).not.toContain('is-deception-high');
+    expect(nonDebugHtml).toContain('webcam-pip-pin-controls is-overlay');
+
+    // In debug mode with both telemetry toggles disabled, omit emotion chips and deception cue meter
+    const minimalDebugHtml = renderToStaticMarkup(
+      React.createElement(WebcamPipWidget, {
+        webcamEnabled: true,
+        debugMode: true,
         emotionTrackingEnabled: false,
         lieDetectionEnabled: false,
         webcamVideoRef: { current: null },
         visualPresence: presence,
       }),
     );
-    expect(minimalHtml).not.toContain('Lie Cues');
-    expect(minimalHtml).not.toContain('Skeptical');
-    expect(minimalHtml).not.toContain('webcam-pip-telemetry');
+    expect(minimalDebugHtml).not.toContain('Lie Cues');
+    expect(minimalDebugHtml).not.toContain('Skeptical');
+    expect(minimalDebugHtml).not.toContain('webcam-pip-telemetry');
   });
 
   it('builds live visual prompt cues for Orchestrator only when face is fresh and toggles are enabled, and drives AvatarController skeptical/deception micro-expressions', () => {
