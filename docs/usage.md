@@ -64,12 +64,13 @@ Click **Transcript** in the top-right corner to open the live conversation drawe
 - Type messages directly in the bottom input box to chat without a microphone (for example, in quiet environments or while testing).
 - Click **Clear** to reset the transcript and conversation history.
 
-## 6. Optional Local Webcam Presence
+## 6. Optional Local Webcam Presence, Emotions & Deception Cues
 
-Click the **Camera** icon in the bottom dock to opt in to strictly local face tracking (MediaPipe `FaceLandmarker` on CPU WASM at ~14 FPS):
+Click the **Camera** icon in the bottom dock to opt in to strictly local face, eye, emotion, expression, and behavioral deception-cue tracking (MediaPipe `FaceLandmarker` at ~15 FPS; frames never leave your device):
 
-- A `Local Only` preview appears in the bottom-left corner.
-- Moving your head gently guides the persona's gaze and eye contact, and smiling softly mirrors a warm smile.
+- A clean, draggable, corner-pinnable, resizable camera preview appears in the bottom-left corner.
+- Moving your eyes and head guides the persona's gaze and eye contact, and your live facial emotion (12 states: `neutral`, `happy`, `amused`, `frowning`, `concerned`, `surprised`, `focused`, `skeptical`, `stressed`, `angry`, `disgusted`, `sad`), active micro-expressions, and heuristic deception cues (gaze aversion, rolling blink-rate spikes, lip compression, asymmetric smirks, and micro-tension) drive avatar micro-expressions and conversational awareness.
+- Tracking telemetry overlays are hidden by default outside **Camera Debug Mode**. When **Camera Debug Mode** is enabled in Settings on a local development session, the widget overlays green eye boxes (with iris dots), a yellow/orange lip and mouth box (with outer and inner lip contours), a brown head box, live emotion and expression chips, and the `Steady / Guarded / Lie Cues` meter (an interactive behavioral-cue heuristic, not a scientific polygraph).
 - Toggle the Camera icon off to immediately stop all webcam tracks and shut off the hardware camera indicator light.
 
 ## 7. Pipeline Settings & ZONOS3 Voice Shaper
@@ -78,10 +79,10 @@ Click the **Settings** (gear) icon in the bottom dock to open **Pipeline Setting
 
 - **Language Model (LLM):** Switch between built-in WebLLM WebGPU models (`SmolLM2`, `Llama 3.2`, `Qwen 3.5`, `Gemma 4`, plus optional abliterated Hugging Face MLC presets when enabled, including `Akatukisatuki/gemma-4-E2B-it-abliterated-q4f16_1-MLC` on desktop/macOS) or, when hosted locally on `localhost` / `127.0.0.1`, local **Ollama** / **LM Studio** endpoints (hidden and disabled on non-local hosts). On iOS, the dropdown automatically filters to MLC models compatible with the `2.0 GB` VRAM cap (`Llama-3.2-1B-Instruct-q4f16_1-MLC` when abliterated is enabled; `SmolLM2-360M`, `Llama-3.2-1B`, and `Qwen3.5-0.8B` when disabled).
 - **Speech Recognition (STT):** Switch between `whisper-base.en`, `whisper-tiny.en` (`webgpu` / `wasm`), or Browser Web Speech fallback. On iOS, Silero VAD and local Whisper are disabled and Browser Web Speech Recognition is used by default.
-- **Voice Synthesis & ZONOS3 Voice Shaper:** Pick from 11 voices, adjust tempo, toggle Studio Vocal Mastering, or shape identity (`WHO`, `Accent Atlas`, `Texture`, `Room`) and performance (`Delivery`, `Mood`, `Studio Presets`, `Roll a Voice`). On iOS, ZONOS3-Mini WebGPU runs by default using Exclusive WebGPU Swap Mode (taking turns in GPU memory with WebLLM from local browser cache so peak GPU memory stays safely below WebKit tab limits).
+- **Voice Synthesis & ZONOS3 Voice Shaper:** Pick from 11 voices, adjust tempo, toggle Studio Vocal Mastering, or shape identity (`WHO`, `Accent Atlas`, `Texture`, `Room`) and performance (`Delivery`, `Mood`, `Studio Presets`, `Roll a Voice`). On iOS, ZONOS3-Mini WebGPU runs by default using Exclusive WebGPU Swap Mode with low-latency real-time prefix streaming (0.24s first slice, 0.42s steady-state slices, 6-frame mobile codec cadence, and 2-deep GPU lookahead) so the avatar begins talking and lip-syncing immediately while keeping peak GPU memory safely below WebKit tab limits.
 - **VAD & Barge-In:** Tune `positiveSpeechThreshold`, `redemptionMs`, and barge-in toggles.
 - **Agentic Skills & Guardrails:** Toggle individual local skills (`clock_datetime`, `safe_calculator`, `memory_recall`, `memory_save`, `reminder_timer`, `session_utility`), write-approval prompts, prompt-injection defense, PII/secret redaction, custom rules, and (when running locally) the **Abliterated WebLLM Models** toggle (disabled by default, marked `HIGH RISK`).
-- **Camera & Eye Tracking:** Toggle debug mode to show eye and head tracking boxes inside the draggable, corner-pinnable, resizable webcam preview widget.
+- **Camera & Eye Tracking:** Toggle **Emotion & Expression Tracking**, **Lie / Deception Cue Detection (Beta)**, and **Camera Debug Mode (Tracking Overlay & Telemetry)** (green eye boxes, yellow/orange lip and mouth tracking box, brown head box, and live telemetry readout inside the draggable, corner-pinnable, resizable webcam preview widget).
 - **System Diagnostics & Cache:** Inspect WebGPU adapter info, `COOP / COEP Isolation` status, storage quota, and clear cached model weights.
 
 ## 8. Reading the On-Device Status Bar

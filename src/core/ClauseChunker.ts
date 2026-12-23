@@ -46,18 +46,18 @@ export const STANDARD_SPEECH_CHUNKING_CONFIG: Readonly<Required<ClauseChunkerCon
 };
 
 /**
- * Compact sentence-level chunking for in-browser ZONOS3-Mini on mobile/iOS browsers.
- * Keeps each synthesis pass concise (~1-2 sentences, <= 240 chars, ~6-9 s) so stacked
- * hidden-space AttnRes voice steering never drifts into pitch/loudness runaway on long
- * replies, while also improving Time-to-First-Audio on mobile GPUs.
+ * Real-time single-sentence streaming chunking for in-browser ZONOS3-Mini on mobile/iOS browsers.
+ * Emits the first clause/sentence rapidly (<= 75 char clause fallback, <= 220 char ceiling) so
+ * avatar voice and lip-sync begin immediately and hidden-space AttnRes voice steering never
+ * drifts on longer replies.
  */
 export const MOBILE_ZONOS_SPEECH_CHUNKING_CONFIG: Readonly<Required<ClauseChunkerConfig>> = {
   firstChunkSentences: 1,
-  sentencesPerChunk: 2,
-  firstChunkClauseMinChars: 135,
-  minFirstSentenceChars: 12,
-  minSentenceChars: 16,
-  maxChunkChars: 240,
+  sentencesPerChunk: 1,
+  firstChunkClauseMinChars: 75,
+  minFirstSentenceChars: 10,
+  minSentenceChars: 14,
+  maxChunkChars: 220,
 };
 
 /**

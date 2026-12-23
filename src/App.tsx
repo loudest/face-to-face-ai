@@ -122,7 +122,16 @@ function loadPersistedSettings(): PipelineSettings {
       }
       return baseDefaults;
     }
-    const parsed = JSON.parse(raw) as Partial<PipelineSettings> & { ttsEngine?: string };
+    const rawParsed: unknown = JSON.parse(raw);
+    if (!rawParsed || typeof rawParsed !== 'object' || Array.isArray(rawParsed)) {
+      return baseDefaults;
+    }
+    const parsedRecord: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(rawParsed as Record<string, unknown>)) {
+      if (k === '__proto__' || k === 'constructor' || k === 'prototype') continue;
+      parsedRecord[k] = v;
+    }
+    const parsed = parsedRecord as Partial<PipelineSettings> & { ttsEngine?: string };
     const needsMobileSafeMigration =
       isMobile && !localStorage.getItem(MOBILE_SAFE_PROFILE_MIGRATION_KEY);
     const needsMobileSafeTtsMigration =
@@ -469,7 +478,15 @@ function loadPersistedSettings(): PipelineSettings {
       customGemma4Model: reconciledWebLlm.customGemma4Model,
       activePersonaId,
       systemPrompt,
-      ttsSpeed,
+      ttsSpeed: Number.isFinite(ttsSpeed) ? Math.min(1.4, Math.max(0.65, ttsSpeed)) : baseDefaults.ttsSpeed,
+      vadPositiveThreshold:
+        typeof parsed.vadPositiveThreshold === 'number' && Number.isFinite(parsed.vadPositiveThreshold)
+          ? Math.min(0.99, Math.max(0.1, parsed.vadPositiveThreshold))
+          : baseDefaults.vadPositiveThreshold,
+      vadRedemptionMs:
+        typeof parsed.vadRedemptionMs === 'number' && Number.isFinite(parsed.vadRedemptionMs)
+          ? Math.round(Math.min(3000, Math.max(100, parsed.vadRedemptionMs)))
+          : baseDefaults.vadRedemptionMs,
       sttEngine: isLocalWhisperDisabled()
         ? 'webspeech'
         : needsSttWebGpuMigration || needsMacOsWhisperDefaultMigration

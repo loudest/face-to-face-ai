@@ -1003,7 +1003,10 @@ export class MediaPipePresenceProvider implements IVisionPresenceProvider {
             onPresence(presence);
           } catch (inferErr) {
             this.consecutiveInferErrors += 1;
-            const errMsg = inferErr instanceof Error ? inferErr.message : String(inferErr);
+            const errMsg = (inferErr instanceof Error ? inferErr.message : String(inferErr)).slice(
+              0,
+              160,
+            );
             this.lastDebugNote = errMsg;
             if (this.consecutiveInferErrors === 1 || this.consecutiveInferErrors % 30 === 0) {
               console.warn('[MediaPipePresence] Frame inference error:', errMsg);

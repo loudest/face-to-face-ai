@@ -54,14 +54,62 @@ export const ZONOS3_WEB_PINNED_COMMIT = '8843977b1f3340c2bd8d7082692809ad5189e33
 export const DEFAULT_ZONOS3_WEB_BASE_URL =
   `https://huggingface.co/Zyphra/ZONOS3-Mini/resolve/${ZONOS3_WEB_PINNED_COMMIT}/web/`;
 
+const MAX_ZONOS_SHARD_BYTES = 512 * 1024 * 1024;
+const MAX_ZONOS_AUX_BYTES = 128 * 1024 * 1024;
+const MAX_ZONOS_JSON_BYTES = 16 * 1024 * 1024;
+
+/**
+ * Validates that a ZONOS3-Mini model base URL points only to a same-origin relative path
+ * (no protocol-relative `//` or `..` traversal) or an HTTPS Hugging Face origin without
+ * embedded credentials. Prevents arbitrary-origin model hijacking via `?models=` or config.
+ */
+export function assertSafeZonosModelsBaseUrl(rawUrl: string): string {
+  const trimmed = rawUrl.trim();
+  if (!trimmed) {
+    throw new Error('ZONOS3 model base URL cannot be empty.');
+  }
+  if (trimmed.startsWith('/')) {
+    if (trimmed.startsWith('//') || trimmed.includes('..') || /[\r\n\0]/.test(trimmed)) {
+      throw new Error('Invalid relative ZONOS3 model base path.');
+    }
+    return trimmed.endsWith('/') ? trimmed : `${trimmed}/`;
+  }
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    throw new Error('Invalid ZONOS3 model base URL.');
+  }
+  if (parsed.protocol !== 'https:') {
+    throw new Error('ZONOS3 model base URL must use HTTPS.');
+  }
+  if (parsed.username || parsed.password) {
+    throw new Error('ZONOS3 model base URL must not contain embedded credentials.');
+  }
+  const host = parsed.hostname.toLowerCase();
+  const allowedHost =
+    host === 'huggingface.co' || host.endsWith('.huggingface.co') || host.endsWith('.hf.co');
+  if (!allowedHost) {
+    throw new Error(`Untrusted ZONOS3 model host "${host}". Only huggingface.co is permitted.`);
+  }
+  const normalized = parsed.href;
+  return normalized.endsWith('/') ? normalized : `${normalized}/`;
+}
+
 /** Deletes stale model caches once per context. */
 let pruned: Promise<void> | null = null;
 
-/** `?models=` when given, else the pinned Hugging Face ZONOS3-Mini web export directory. */
+/** `?models=` when validated as safe, else the pinned Hugging Face ZONOS3-Mini web export directory. */
 export function modelsBaseUrl(): string {
   const loc = typeof location === 'undefined' ? undefined : location;
   const q = loc ? new URLSearchParams(loc.search).get('models') : null;
-  if (q) return q.endsWith('/') ? q : q + '/';
+  if (q) {
+    try {
+      return assertSafeZonosModelsBaseUrl(q);
+    } catch {
+      return DEFAULT_ZONOS3_WEB_BASE_URL;
+    }
+  }
   return DEFAULT_ZONOS3_WEB_BASE_URL;
 }
 
@@ -90,6 +138,9 @@ async function cachedFetch(url: string, onBytes: (n: number, network: boolean) =
   const res = await fetch(url);
   if (!res.ok || !res.body) throw new Error(`failed to fetch ${url}: ${res.status}`);
   const len = Number(res.headers.get('content-length') ?? 0);
+  if (Number.isFinite(len) && len > MAX_ZONOS_SHARD_BYTES) {
+    throw new Error(`refusing oversized shard ${url} (${len} bytes)`);
+  }
   const reader = res.body.getReader();
   let out: Uint8Array;
   let got = 0;
@@ -100,6 +151,10 @@ async function cachedFetch(url: string, onBytes: (n: number, network: boolean) =
     for (;;) {
       const { done, value } = await reader.read();
       if (done) break;
+      if (got + value.byteLength > MAX_ZONOS_SHARD_BYTES) {
+        await reader.cancel().catch(() => {});
+        throw new Error(`refusing oversized shard stream ${url}`);
+      }
       if (got + value.byteLength > out.byteLength) {
         const grown = new Uint8Array(got + value.byteLength);
         grown.set(out.subarray(0, got), 0);
@@ -115,6 +170,10 @@ async function cachedFetch(url: string, onBytes: (n: number, network: boolean) =
     for (;;) {
       const { done, value } = await reader.read();
       if (done) break;
+      if (got + value.byteLength > MAX_ZONOS_SHARD_BYTES) {
+        await reader.cancel().catch(() => {});
+        throw new Error(`refusing oversized shard stream ${url}`);
+      }
       chunks.push(value);
       got += value.byteLength;
       onBytes(value.byteLength, true);
@@ -145,7 +204,14 @@ export async function cachedFetchBytes(url: string, useCache = true): Promise<Ar
   const res = await fetch(url);
   if (res.status === 404) return null;
   if (!res.ok) throw new Error(`failed to fetch ${url}: ${res.status}`);
+  const cl = Number(res.headers.get('content-length') ?? 0);
+  if (Number.isFinite(cl) && cl > MAX_ZONOS_AUX_BYTES) {
+    throw new Error(`refusing oversized asset ${url}`);
+  }
   const buf = await res.arrayBuffer();
+  if (buf.byteLength > MAX_ZONOS_AUX_BYTES) {
+    throw new Error(`refusing oversized asset ${url}`);
+  }
   if (cache) {
     try {
       await cache.put(url, new Response(buf.slice(0), { headers: { 'content-type': 'application/octet-stream' } }));
@@ -169,6 +235,9 @@ export async function fetchJson<T>(url: string, useCache = true): Promise<T> {
   const res = await fetch(url);
   if (!res.ok) throw new Error(`failed to fetch ${url}: ${res.status}`);
   const text = await res.text();
+  if (text.length > MAX_ZONOS_JSON_BYTES) {
+    throw new Error(`refusing oversized JSON document ${url}`);
+  }
   if (cache) {
     try {
       await cache.put(url, new Response(text, { headers: { 'content-type': 'application/json' } }));

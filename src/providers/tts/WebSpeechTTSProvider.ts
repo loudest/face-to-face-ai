@@ -405,6 +405,7 @@ export class WebSpeechTTSProvider implements ITTSProvider {
       const estimatedSec = Math.max(0.6, segmentText.length / 14.5 / rate);
       const visemes = buildVisemeCuesFromText(segmentText, 0, estimatedSec);
       let startTimeMs = 0;
+      let boundaryTimeOffsetSec = 0;
       let started = false;
       let finished = false;
       let startProbeTimer: number | null = null;
@@ -465,8 +466,9 @@ export class WebSpeechTTSProvider implements ITTSProvider {
           if (finished || options.signal.aborted || this.cancelledTurns.has(options.turnId)) {
             return;
           }
-          const elapsedSec = (performance.now() - startTimeMs) / 1000;
-          const sampled = sampleVisemesAtTime(visemes, Math.min(elapsedSec, estimatedSec));
+          const rawElapsedSec = (performance.now() - startTimeMs) / 1000;
+          const elapsedSec = Math.max(0, Math.min(estimatedSec, rawElapsedSec + boundaryTimeOffsetSec));
+          const sampled = sampleVisemesAtTime(visemes, elapsedSec);
           const syntheticRms = sampled.activeViseme === 'viseme_sil' ? 0.02 : 0.16;
 
           callbacks.onVisemeFrame({
@@ -486,10 +488,24 @@ export class WebSpeechTTSProvider implements ITTSProvider {
       };
 
       utterance.onstart = beginVisemeAnimation;
+      utterance.onboundary = (ev) => {
+        if (finished) return;
+        if (!started) {
+          beginVisemeAnimation();
+        }
+        if (typeof ev.charIndex === 'number' && segmentText.length > 0) {
+          const targetSec = Math.max(
+            0,
+            Math.min(estimatedSec, (ev.charIndex / segmentText.length) * estimatedSec),
+          );
+          const rawElapsedSec = (performance.now() - startTimeMs) / 1000;
+          boundaryTimeOffsetSec = targetSec - rawElapsedSec;
+        }
+      };
       utterance.onend = () => finish(true);
       utterance.onerror = () => finish(started);
 
-      // Probe #1 (350ms): iOS WebKit sometimes starts speaking without firing onstart
+      // Probe #1 (180ms): iOS WebKit sometimes starts speaking without firing onstart
       startProbeTimer = window.setTimeout(() => {
         if (finished || started) return;
         if (synth.speaking) {
@@ -501,7 +517,7 @@ export class WebSpeechTTSProvider implements ITTSProvider {
             // Ignore resume failure
           }
         }
-      }, 350);
+      }, 180);
 
       // Probe #2 (1300ms): if speech still never started and queue is empty/stalled,
       // bail out quickly instead of trapping the UI on "Thinking..." for minutes.

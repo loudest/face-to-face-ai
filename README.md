@@ -17,7 +17,7 @@ make run      # automatically runs `make setup` first if needed, then starts Vit
 1. Open `http://localhost:5173` (or try the [Live Demo](https://face-to-face.loude.st)) in Chrome 113+, Microsoft Edge 113+, or Safari/iPhone with WebGPU enabled.
 2. Select **Sarah**, **Mark**, **Anna**, or **Kiara** from the portrait lobby to launch a call (grant microphone access when prompted).
 3. Speak hands-free with automatic Silero VAD turn-taking and instant mid-sentence barge-in, or tap the consolidated **Voice / Input** pill to switch modes (**VAD**, **Push-to-Talk**, or **Text**) and type in the **Transcript** drawer.
-4. Use the **Camera** toggle for optional local webcam eye-contact tracking, the **Settings** drawer for WebLLM / Ollama / LM Studio and the ZONOS3 Voice Shaper, and **End Call** (or the top-left back arrow) to unload models, clear LLM conversation memory, and return to the avatar lobby.
+4. Use the **Camera** toggle for optional local webcam eye-contact, emotion, expression, and behavioral deception-cue tracking (keep the preview clean by default, or enable **Camera Debug Mode** locally to display green eye boxes, a yellow/orange lip and mouth tracking box, a brown head box, and live telemetry), the **Settings** drawer for WebLLM / Ollama / LM Studio and the ZONOS3 Voice Shaper, and **End Call** (or the top-left back arrow) to unload models, clear LLM conversation memory, and return to the avatar lobby.
 
 See the full **[Usage Guide](docs/usage.md)** (including individual 1080p MacBook 13" browser views of Sarah and Mark) for every control and workflow.
 
@@ -29,7 +29,7 @@ All heavy ML inference runs inside isolated browser Web Workers on WebGPU and WA
 flowchart LR
   subgraph MainThread["Main Thread (60 FPS UI + Three.js + Web Audio)"]
     MIC["Mic (WebAudio AEC/NS/AGC) + Silero VAD"] -->|"16 kHz PCM + turnId"| ORCH["ConversationOrchestrator FSM"]
-    CAM["Opt-in Webcam + MediaPipe FaceLandmarker (14 FPS)"] -->|"headX/Y + smileScore"| AVATAR["AvatarController (Three.js 60 FPS)"]
+    CAM["Opt-in Webcam + MediaPipe FaceLandmarker (15 FPS)"] -->|"eye/head/lip pose + emotion + cues"| AVATAR["AvatarController (Three.js 60 FPS)"]
     ORCH -->|"CueTagParser: [mood:*], [gesture:*]"| AVATAR
     ORCH -->|"ClauseChunker + Guardrails -> turnId"| TTS_BRIDGE["ZonosWebGPUTTSProvider"]
     AUDIO["GaplessAudioPlayer (WebAudio + Mastering + RMS)"] -->|"60 FPS VisemeCue + RMS"| AVATAR

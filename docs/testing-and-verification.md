@@ -16,7 +16,7 @@ make build          # Full type-check + static dist/ production bundle
 
 | Suite | File | What It Verifies |
 | :--- | :--- | :--- |
-| **Pipeline & Audio/Avatar Tests** | `src/core/__tests__/pipeline.test.ts` | `CueTagParser` (split tokens, `<think>` stripping, bracket preservation), `ClauseChunker` (sentence grouping, abbreviations, markdown stripping), `PhonemeVisemeMapper` & acoustic lip envelope, `PhotorealHumanAvatar` UV configs, `GaplessAudioPlayer`, `WsolaTimeStretch` & pause compression, `AvatarController`, `ConversationOrchestrator` FSM & `normalizeConversationMessages`, `WebLLMProvider` extra model config, `LocalEndpointLLMProvider`, `ZonosWebGPUTTSProvider`, `PipelinePrepOverlay`, persona & `zonos3Controls` helpers |
+| **Pipeline & Audio/Avatar Tests** | `src/core/__tests__/pipeline.test.ts` | `CueTagParser` (split tokens, `<think>` stripping, bracket preservation), `ClauseChunker` (sentence grouping, mobile streaming chunking, abbreviations, markdown stripping), `PhonemeVisemeMapper` & acoustic lip envelope, `PhotorealHumanAvatar` UV configs, `GaplessAudioPlayer`, `WsolaTimeStretch` & pause compression, `AvatarController`, `ConversationOrchestrator` FSM & `normalizeConversationMessages`, `WebLLMProvider` extra model config, `LocalEndpointLLMProvider`, `ZonosWebGPUTTSProvider` (including iOS real-time streaming & model URL validation), `MediaPipePresenceProvider` (12 emotions, active expressions, deception cues, eye/lip/mouth/head debug boxes), `WebcamPipWidget` (debug-only telemetry gating, drag/resize/pin), `PipelinePrepOverlay`, persona & `zonos3Controls` helpers |
 | **Agent & Guardrails Tests** | `src/agent/__tests__/agent.test.ts` | `GuardrailsEngine` (prompt injection blocking, spoofed tool tags, SSN/Luhn card/API secret redaction, allowlists, step limits, loop breaker, write approvals), `ToolCallParser` (`[skill:...]` and `<tool_call>`), built-in skills (`evaluateSafeMathExpression`, unit conversions, local memory, reminders), loopback-only endpoint validation, and orchestrator agentic turn execution |
 
 ## Manual Verification Test Checklist
@@ -43,9 +43,10 @@ make build          # Full type-check + static dist/ production bundle
    - Click **End Call** (or the top-left back arrow), confirm models unload, LLM conversation memory and transcript clear, and the portrait lobby reappears.
    - Switch between **Sarah**, **Mark**, **Anna**, and **Kiara** from the lobby; verify distinct studio portrait lighting, voice speaker, steering profile, and conversational persona.
 
-6. **Optional Local Webcam Presence**
-   - Toggle the Camera icon in the bottom bar; verify the bottom-left `Local Only` preview appears, moving your head gently guides the persona's eye contact, and smiling gently mirrors a warm smile.
-   - Toggle it off and confirm the webcam indicator light shuts off immediately.
+6. **Optional Local Webcam Presence & Debug Overlay**
+   - Toggle the Camera icon in the bottom bar; verify a clean camera preview appears with no tracking details shown when Camera Debug Mode is off, moving your head/eyes guides the persona's gaze, and smiling mirrors a warm smile.
+   - Enable **Camera Debug Mode** locally in Settings and verify green eye boxes (with iris dots), the yellow/orange lip and mouth tracking box (with lip contours), the brown head box, live emotion/expression chips, and the `Steady / Guarded / Lie Cues` meter appear.
+   - Toggle the Camera icon off and confirm the webcam indicator light shuts off immediately.
 
 7. **Agentic Skills, Approvals & Guardrails**
    - Ask a math question (e.g., "What is 142.5 times 0.18?") or ask for the current date/time, and confirm the read-only skill runs automatically with an audit badge in the **Transcript** drawer.

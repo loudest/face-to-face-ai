@@ -10,7 +10,7 @@ Implemented in `src/providers/tts/ZonosWebGPUTTSProvider.ts` and the vendored MI
 - **Dual-Worker Architecture**: `Zonos3WebClient` (`zonos3-web/client.ts`) spawns two dedicated module Web Workers connected over a `MessageChannel`:
   - `zonos3-web/worker.ts`: Backbone token generation and steering (`steer.gguf`).
   - `zonos3-web/codec-worker.ts`: ZAC-1 neural audio codec decoding to 44.1 kHz Float32 PCM.
-- **Caching**: ~920 MB of quantized backbone shards, ZAC-1 codec shards, pre-encoded voice embeddings (`.codes.npy` / `.embedding.npy`), and `steer.gguf` are cached in Browser Cache Storage under `zonos3-web-models-v6`. Older `zonos3-*` cache versions are pruned automatically. You can override the model base URL for testing via the `?models=` query parameter.
+- **Caching**: ~920 MB of quantized backbone shards, ZAC-1 codec shards, pre-encoded voice embeddings (`.codes.npy` / `.embedding.npy`), and `steer.gguf` are cached in Browser Cache Storage under `zonos3-web-models-v6`. Older `zonos3-*` cache versions are pruned automatically. Optional `?models=` overrides are strictly validated by `assertSafeZonosModelsBaseUrl()` to allow only same-origin relative paths or HTTPS Hugging Face hosts without embedded credentials.
 - **Worker RPC Interface**: `ZonosWebGPUTTSProvider` calls internal worker endpoints via `Zonos3WebClient.localFetch()`:
   - `GET /v2/speakers`: discovers pre-encoded speaker IDs and labels.
   - `GET /v2/controls`: retrieves valid mechanistic steering directions and whether each direction operates in `raw` speaker-embedding space or hidden space.
@@ -23,7 +23,7 @@ Defined in `MLX_AUDIO_PRESETS` (`src/config/personas.ts`):
 
 | Voice ID | Profile | Default Assignment |
 | :--- | :--- | :--- |
-| `savannah` | American Female | **Sarah** (`0.80x`), **Anna** (`1.00x`) |
+| `savannah` | American Female | **Sarah** (`0.80x`), **Anna** (`1.00x`), **Kiara** (`1.00x`) |
 | `thaddeus` | Deep Announcer Male | Optional |
 | `wyatt` | American Male | **Mark** (`1.00x`) |
 | `imogen` | British Female | Optional |
@@ -71,7 +71,7 @@ Inside `ZonosWebGPUTTSProvider.consumeSeamlessFloat32Stream()`, incoming 44.1 kH
 
 1. **Leading Onset Trimming**: Holds audio until RMS crosses `0.008` (preserving an `18 ms` onset cushion) so dead leading silence is trimmed cleanly.
 2. **Continuous DC Blocking & Soft Clipping**: High-pass DC filter (`y[n] = x[n] - x[n-1] + 0.996 * y[n-1]`) followed by `tanh` soft clipping above `0.78` with a `0.92` ceiling.
-3. **Continuous Slice Emission with Zero Interior Fades**: Emits the first slice after `1.0s` and subsequent slices every `1.4s`, holding back `16 ms` for clean EOF trailing trim. No fade-in or fade-out is applied on interior slices (only microscopic `3 ms` turn-start / `4 ms` turn-end anti-click ramps).
+3. **Continuous Slice Emission with Zero Interior Fades**: On desktop, emits the first slice after `1.0s` and subsequent slices every `1.4s` (15-frame prefix decode chunks). On **iOS / constrained mobile browsers**, `getZonosStreamSliceConfig(true)` switches to real-time low-latency streaming (`0.24s` first slice, `0.42s` steady-state slices, `0.22s` max leading-silence hold), pairs with single-sentence `MOBILE_ZONOS_SPEECH_CHUNKING_CONFIG` chunks (`<= 220` chars), disables LACI rollback holdback on concise mobile chunks so 2-deep WebGPU lookahead stays active, sets `silence_prefill_frames: 1`, and caps ZONOS3 prefix codec dispatches to `6` frames (~400 ms) so the avatar begins talking and lip-syncing in real time. Holds back `16 ms` for clean EOF trailing trim, with zero fade-in or fade-out on interior slices (only microscopic `3 ms` turn-start / `4 ms` turn-end anti-click ramps). When using the optional On-Device Web Speech fallback on iOS, `WebSpeechTTSProvider` aligns real-time viseme animation to native `SpeechSynthesisUtterance.onboundary` word events.
 4. **Emotion Tempo Modulation**: `ConversationOrchestrator` scales the persona's base speed by `EMOTION_TEMPO_FACTOR` (`neutral: 1.0`, `warm: 0.97`, `curious: 1.02`, `amused: 1.05`, `thoughtful: 0.93`), clamped to `[0.75, 1.3]`.
 5. **Seam-Free Overlap-Carry WSOLA (`src/audio/WsolaTimeStretch.ts`)**:
    - `timeStretchSpeechPcm()` uses a ~32 ms window (`16 ms` half-window, 50% raised-cosine overlap-add) with a +/-12 ms pitch-period search radius (covering fundamentals down to ~83 Hz) and coarse-to-fine normalized cross-correlation across `[0.6, 1.5]x` speed.

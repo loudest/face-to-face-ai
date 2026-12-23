@@ -11,7 +11,7 @@ All pipeline subsystems sit behind typed interfaces in `src/core/interfaces.ts`,
 | `ILLMProvider` | `WebLLMProvider`, `LocalEndpointLLMProvider` | Token-streaming chat completions with immediate `interrupt()` cancellation |
 | `ITTSProvider` | `ZonosWebGPUTTSProvider` (legacy fallback: `WebSpeechTTSProvider`) | Clause-to-PCM synthesis with streaming `onAudioChunk` callbacks and turn cancellation |
 | `IAvatarController` | `AvatarController` | 60 FPS Three.js rendering across photoreal, procedural, GLB, and VRM rigs |
-| `IVisionPresenceProvider` | `MediaPipePresenceProvider` | Opt-in local webcam head-pose and smile tracking at ~14 FPS |
+| `IVisionPresenceProvider` | `MediaPipePresenceProvider` | Opt-in local webcam eye/head/lip tracking, 12-state emotion classification, micro-expressions, and heuristic deception-cue analysis at ~15 FPS |
 
 ## Language Models (`ILLMProvider`)
 
@@ -93,8 +93,9 @@ Located in `src/providers/vad/SileroVADProvider.ts`, built on `@ricky0123/vad-we
 Located in `src/providers/vision/MediaPipePresenceProvider.ts` (disabled by default; toggled via the Camera icon in the bottom bar):
 
 - **Model Integrity & Caching**: Loads `/mediapipe/wasm` locally and downloads `face_landmarker.task` (~3.7 MB) once from Google Storage, verifying its SHA-256 digest (`64184e229b263107bc2b804c6625db1341ff2bb731874b0bcc2fe6544e0bc9ff`) before storing it in `face-to-face-mediapipe-models-v1`. Corrupted cache entries are evicted automatically.
-- **Performance Isolation**: Runs on MediaPipe's `CPU` WASM delegate (leaving WebGPU exclusively for LLM/Whisper/ZONOS3) at 320x240, throttled to ~14 FPS (`70 ms` minimum interval).
-- **Extracted Signals**: Nose-tip normalized `headX`/`headY`, 4x4 transformation matrix `headYaw`/`headPitch`, and `mouthSmileLeft`/`mouthSmileRight` blendshape average (`smileScore`), smoothed exponentially (`alpha = 0.25`, smile `0.2`) and decayed toward neutral when no face is detected. Stopping webcam tracking immediately stops all `MediaStreamTrack`s so the hardware camera LED turns off.
+- **Performance Isolation**: Runs MediaPipe `FaceLandmarker` with GPU-to-CPU automatic fallback and VIDEO-to-IMAGE self-healing at 640x480, throttled to ~15 FPS (`66 ms` minimum interval) to keep the Three.js avatar smoothly at 60 FPS.
+- **Extracted Signals & Expressions**: Tracks normalized nose/head pose (`headX`/`headY`, `headYaw`/`headPitch`), iris eye centers (`eyeX`/`eyeY`), 52 ARKit facial blendshapes, 12 classified emotions (`neutral`, `happy`, `amused`, `frowning`, `concerned`, `surprised`, `focused`, `skeptical`, `stressed`, `angry`, `disgusted`, `sad`) with confidence estimates, ranked active micro-expressions (`Genuine Smile`, `Asymmetric Smirk`, `Raised Eyebrow`, `Lip Press`, `Nose Wrinkle`, `Gaze Aversion`, `Rapid Blinking`, etc.), and a smoothed on-device behavioral deception-cue meter (`evaluateDeceptionCues`: `Steady`, `Guarded`, `Lie Cues` based on multi-cue gaze aversion, rolling blink-rate spikes, lip compression, facial asymmetry, and micro-tension; interactive heuristic only, not a scientific polygraph).
+- **Debug Overlay Geometry (`extractTrackingDebugBoxes`)**: Extracts smoothed normalized bounding boxes for the head (brown), left and right eyes with iris dots (green), and lips/mouth with outer and inner lip contour loops (yellow/orange). Overlay boxes and telemetry readouts render only when **Camera Debug Mode** is enabled on local/debug sessions. Stopping webcam tracking immediately stops all `MediaStreamTrack`s so the hardware camera LED turns off.
 
 ## Built-In Personas (`src/config/personas.ts`)
 

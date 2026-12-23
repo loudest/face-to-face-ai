@@ -30,10 +30,12 @@ import {
   type Sink,
 } from './http';
 import type { Speakers } from './speakers';
+import { isConstrainedMobileBrowser } from '../../../../core/PlatformProfile';
 
 /** Prefix streaming (PrefixStreamSettings defaults): chunks ramp from the first chunk, doubling (1, 2, 4, 8 frames),
- *  up to the steady chunk (15), with no frame hold-back (ZONOS3_PREFIX_STREAM_* on the native servers). */
-const PREFIX_CHUNK_FRAMES = 15, PREFIX_HOLD_BACK_FRAMES = 0, PREFIX_FIRST_CHUNK_FRAMES = 1;
+ *  up to the steady chunk (15 on desktop, 6 frames / ~400ms on mobile/iOS for real-time lip-synced playback),
+ *  with no frame hold-back (ZONOS3_PREFIX_STREAM_* on the native servers). */
+const PREFIX_CHUNK_FRAMES = 15, MOBILE_PREFIX_CHUNK_FRAMES = 6, PREFIX_HOLD_BACK_FRAMES = 0, PREFIX_FIRST_CHUNK_FRAMES = 1;
 
 /** A validated GenerateRequest resolved into what the scheduler runs (generate.cpp GenReq + GeneratePlan). */
 interface Plan {
@@ -467,6 +469,9 @@ export async function runJob(e: Engine, p: Plan, emit: (pcm: Float32Array) => vo
   // early partial-frame decode (stream_codebooks < NCB; a codec without per-codebook biases decodes complete frames)
   const k = codec.partialFrames ? p.streamCodebooks : ncb;
   const pad = e.hp.audioPad;
+  const maxPrefixChunkFrames = isConstrainedMobileBrowser()
+    ? MOBILE_PREFIX_CHUNK_FRAMES
+    : PREFIX_CHUNK_FRAMES;
   const prefixReady = () => {
     const H = codes.length / ncb;
     let complete = H - (ncb - 1);
@@ -480,7 +485,7 @@ export async function runJob(e: Engine, p: Plan, emit: (pcm: Float32Array) => vo
       while (ready > Math.max(complete, emitted) && codes[(ready - 1) * ncb] >= pad - 1) ready--;
     }
     const decodable = ready - PREFIX_HOLD_BACK_FRAMES;
-    const need = Math.min(PREFIX_CHUNK_FRAMES, PREFIX_FIRST_CHUNK_FRAMES + emitted - p.prompt.prefillFrames);
+    const need = Math.min(maxPrefixChunkFrames, PREFIX_FIRST_CHUNK_FRAMES + emitted - p.prompt.prefillFrames);
     if (decodable - emitted < need) return;
     decodeUpTo(decodeRows(codes, H, p.decodeContext, ctxFrames), H + ctxFrames, decodable + ctxFrames, decodable > complete);
     emitted = decodable;

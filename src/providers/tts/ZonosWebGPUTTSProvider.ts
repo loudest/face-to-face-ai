@@ -19,11 +19,42 @@ import {
   type InitOptions,
   type Progress,
 } from './zonos3-web/client';
-import { DEFAULT_ZONOS3_WEB_BASE_URL } from './zonos3-web/gpu/weights';
+import {
+  DEFAULT_ZONOS3_WEB_BASE_URL,
+  assertSafeZonosModelsBaseUrl,
+} from './zonos3-web/gpu/weights';
+import { isConstrainedMobileBrowser } from '../../core/PlatformProfile';
 
 export const ZONOS3_WEBGPU_MODEL_ID = 'Zyphra/ZONOS3-Mini';
 export const ZONOS3_SAMPLE_RATE = 44100;
 const MAX_STEERING_DOSE = 25.0;
+
+export interface ZonosStreamSliceConfig {
+  firstEmitSec: number;
+  nextEmitSec: number;
+  maxLeadingSilenceHoldSec: number;
+}
+
+/**
+ * Returns real-time PCM slice durations for ZONOS3-Mini streaming.
+ * On iOS/mobile browsers, uses short 0.24s first-slice and 0.42s steady-state slices so
+ * prefix-decoded audio and 60 FPS avatar lip-sync start speaking in real time rather than
+ * buffering 1.0-1.4s bursts.
+ */
+export function getZonosStreamSliceConfig(mobileStreaming: boolean): ZonosStreamSliceConfig {
+  if (mobileStreaming) {
+    return {
+      firstEmitSec: 0.24,
+      nextEmitSec: 0.42,
+      maxLeadingSilenceHoldSec: 0.22,
+    };
+  }
+  return {
+    firstEmitSec: 1.0,
+    nextEmitSec: 1.4,
+    maxLeadingSilenceHoldSec: 0.4,
+  };
+}
 /**
  * When steer.gguf does not define a steer_release ramp-down schedule, cap the cumulative
  * L1 dose of constant hidden-space Full AttnRes controls so stacked expressive/mood/delivery
@@ -93,7 +124,9 @@ export class ZonosWebGPUTTSProvider implements ITTSProvider {
     this.client = config.client ?? new Zonos3WebClient();
     this.defaultVoice = config.voice.trim() || 'savannah';
     this.zonosControls = { ...(config.zonosControls ?? {}) };
-    this.modelsBaseUrl = config.modelsBaseUrl ?? DEFAULT_ZONOS3_WEB_BASE_URL;
+    this.modelsBaseUrl = config.modelsBaseUrl
+      ? assertSafeZonosModelsBaseUrl(config.modelsBaseUrl)
+      : DEFAULT_ZONOS3_WEB_BASE_URL;
   }
 
   public get isReady(): boolean {
@@ -112,7 +145,7 @@ export class ZonosWebGPUTTSProvider implements ITTSProvider {
       this.zonosControls = { ...(config.zonosControls ?? {}) };
     }
     if (typeof config.modelsBaseUrl === 'string' && config.modelsBaseUrl.trim()) {
-      this.modelsBaseUrl = config.modelsBaseUrl.trim();
+      this.modelsBaseUrl = assertSafeZonosModelsBaseUrl(config.modelsBaseUrl);
     }
   }
 
@@ -381,6 +414,7 @@ export class ZonosWebGPUTTSProvider implements ITTSProvider {
       const requestedSpeed = Math.min(1.4, Math.max(0.65, options.speed ?? 1.0));
       const { controls, hasRawControls, hiddenDoseSum } = this.buildSanitizedControls();
       const useStreaming = Boolean(options.onAudioChunk);
+      const mobileStreaming = useStreaming && isConstrainedMobileBrowser();
       const hasControls = Object.keys(controls).length > 0;
 
       // Progressive recovery attempts when stochastic sampling or heavy voice steering
@@ -458,7 +492,13 @@ export class ZonosWebGPUTTSProvider implements ITTSProvider {
             payload.steer_hold = hiddenDoseSum > 8 ? 0.35 : 0.5;
           }
         }
-        if (this.laciLanguages.has('en_us')) {
+        // On iOS/mobile streaming with concise sentence chunks, skip LACI so Metal WebGPU
+        // keeps 2-deep frame lookahead enabled and prefix decoding emits immediately from
+        // frame 1 without LACI's rollback holdback window. Also shorten silence prefill to 1 frame.
+        if (mobileStreaming) {
+          payload.silence_prefill_frames = 1;
+        }
+        if (this.laciLanguages.has('en_us') && !(mobileStreaming && cleanedText.length <= 260)) {
           payload.laci = true;
         }
 
@@ -640,8 +680,12 @@ export class ZonosWebGPUTTSProvider implements ITTSProvider {
     const needsStretch = Math.abs(requestedSpeed - 1.0) >= 0.015;
     const FIXED_STREAM_GAIN = 1.0;
     const SOFT_CLIP_CEILING = 0.92;
-    const firstEmitSamples = Math.round(sampleRate * 1.0);
-    const nextEmitSamples = Math.round(sampleRate * 1.4);
+    const sliceCfg = getZonosStreamSliceConfig(isConstrainedMobileBrowser());
+    const firstEmitSamples = Math.round(sampleRate * sliceCfg.firstEmitSec);
+    const nextEmitSamples = Math.round(sampleRate * sliceCfg.nextEmitSec);
+    const maxLeadingSilenceHoldSamples = Math.round(
+      sampleRate * sliceCfg.maxLeadingSilenceHoldSec,
+    );
     const onsetCushionSamples = Math.round(sampleRate * 0.018);
     const onsetRmsWindow = Math.round(sampleRate * 0.01);
     const onsetRmsThreshold = 0.008;
@@ -910,7 +954,7 @@ export class ZonosWebGPUTTSProvider implements ITTSProvider {
               pending.push(voiced);
               pendingLen += voiced.length;
             }
-          } else if (leadingHoldLen > sampleRate * 0.4) {
+          } else if (leadingHoldLen > maxLeadingSilenceHoldSamples) {
             const keepTail = mergedLead.slice(mergedLead.length - onsetCushionSamples);
             leadingHold = [keepTail];
             leadingHoldLen = keepTail.length;

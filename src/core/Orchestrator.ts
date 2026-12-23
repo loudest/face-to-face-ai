@@ -335,6 +335,32 @@ export function buildCompactMobileSystemPrompt(persona: PersonaPreset): string {
   ].join(' ');
 }
 
+const ALLOWED_VISUAL_EMOTIONS = new Set([
+  'neutral',
+  'happy',
+  'amused',
+  'frowning',
+  'concerned',
+  'surprised',
+  'focused',
+  'skeptical',
+  'stressed',
+  'angry',
+  'disgusted',
+  'sad',
+]);
+
+const ALLOWED_DECEPTION_LABELS = new Set(['Steady', 'Guarded', 'Lie Cues']);
+
+function sanitizeVisualCueLabel(value: unknown): string {
+  if (typeof value !== 'string') return '';
+  return value
+    .replace(/[\r\n\t[\]<>]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 32);
+}
+
 export function buildVisualPresencePromptNote(
   presence: VisualPresenceData | null,
   options: {
@@ -358,17 +384,29 @@ export function buildVisualPresencePromptNote(
 
   const lines: string[] = ['Live on-device webcam visual cues for the user right now:'];
   if (options.emotionTrackingEnabled) {
-    const emotion = presence.detectedEmotion ?? 'neutral';
-    const expressions = (presence.activeExpressions ?? []).slice(0, 3);
+    const rawEmotion = presence.detectedEmotion ?? 'neutral';
+    const emotion = ALLOWED_VISUAL_EMOTIONS.has(rawEmotion) ? rawEmotion : 'neutral';
+    const expressions = (presence.activeExpressions ?? [])
+      .slice(0, 3)
+      .map(sanitizeVisualCueLabel)
+      .filter(Boolean);
     lines.push(
       `- Detected emotion: ${emotion}${expressions.length > 0 ? ` (expressions: ${expressions.join(', ')})` : ''}.`,
     );
   }
   if (options.lieDetectionEnabled && presence.deceptionCues) {
     const dc = presence.deceptionCues;
-    const cuesText = dc.signals.length > 0 ? `; cues: ${dc.signals.slice(0, 3).join(', ')}` : '';
+    const safeLabel = ALLOWED_DECEPTION_LABELS.has(dc.label) ? dc.label : 'Steady';
+    const safeScore = Number.isFinite(dc.score)
+      ? Math.round(Math.max(0, Math.min(100, dc.score)))
+      : 0;
+    const safeSignals = (dc.signals ?? [])
+      .slice(0, 3)
+      .map(sanitizeVisualCueLabel)
+      .filter(Boolean);
+    const cuesText = safeSignals.length > 0 ? `; cues: ${safeSignals.join(', ')}` : '';
     lines.push(
-      `- Behavioral deception-cue tracker (heuristic micro-expression indicator, not a scientific polygraph): ${dc.label} (${dc.score}/100${cuesText}).`,
+      `- Behavioral deception-cue tracker (heuristic micro-expression indicator, not a scientific polygraph): ${safeLabel} (${safeScore}/100${cuesText}).`,
     );
   }
   lines.push(
@@ -1000,7 +1038,7 @@ export class ConversationOrchestrator {
     }
     if (this.tts.isReady) {
       await this.tts.dispose().catch(() => {});
-      await new Promise<void>((r) => setTimeout(r, 180));
+      await new Promise<void>((r) => setTimeout(r, 120));
     }
     if (turnId !== this.activeTurnId || signal?.aborted) return;
     await this.ensureLLMProvider();
@@ -1023,7 +1061,7 @@ export class ConversationOrchestrator {
     }
     if (this.llm.isReady) {
       await this.llm.dispose().catch(() => {});
-      await new Promise<void>((r) => setTimeout(r, 180));
+      await new Promise<void>((r) => setTimeout(r, 120));
     }
     if (turnId !== this.activeTurnId || signal?.aborted) return;
     await this.ensureTTSProvider();
