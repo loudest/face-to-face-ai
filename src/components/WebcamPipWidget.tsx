@@ -1,6 +1,8 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { CornerDownLeft, CornerDownRight } from 'lucide-react';
 import type {
+  DeceptionCueLevel,
+  DeceptionCueReading,
   NormalizedBox,
   NormalizedPoint,
   VisualPresenceData,
@@ -29,10 +31,22 @@ export interface UserMoodMicroExpression {
   mood: string;
   microExpression: string;
   color: string;
+  confidence: number | null;
+  expressions: string[];
+}
+
+export interface DeceptionCueDisplay {
+  label: DeceptionCueReading['label'];
+  score: number;
+  level: DeceptionCueLevel;
+  color: string;
+  signals: string[];
+  blinkRatePerMin: number;
+  calibrated: boolean;
 }
 
 export const WEBCAM_PIP_ASPECT = 0.62;
-const WEBCAM_PIP_FOOTER_ESTIMATE_PX = 28;
+const WEBCAM_PIP_FOOTER_ESTIMATE_PX = 86;
 const WEBCAM_PIP_WIDTH_STORAGE_KEY = 'face-to-face-webcam-pip-width-v1';
 
 function loadPersistedWebcamPipWidth(): number | null {
@@ -78,6 +92,12 @@ export function describeUserMoodAndMicroExpression(
   const browFurrow = visualPresence.browFurrowScore ?? 0;
   const squint = visualPresence.squintScore ?? 0;
   const surprise = visualPresence.surpriseScore ?? 0;
+  const lipCompression = visualPresence.lipCompressionScore ?? 0;
+  const gazeAversion = visualPresence.gazeAversionScore ?? 0;
+  const noseSneer = visualPresence.noseSneerScore ?? 0;
+  const smirk = visualPresence.smirkScore ?? 0;
+  const browAsymmetry = visualPresence.browAsymmetryScore ?? 0;
+  const mouthPucker = visualPresence.mouthPuckerScore ?? 0;
   const emotion = visualPresence.detectedEmotion ?? 'neutral';
 
   let mood = 'Calm';
@@ -85,9 +105,24 @@ export function describeUserMoodAndMicroExpression(
   if (emotion === 'amused') {
     mood = 'Amused';
     color = '#6ee7b7';
-  } else if (emotion === 'happy' || smile > 0.32) {
+  } else if (emotion === 'happy' || (emotion === 'neutral' && smile > 0.32)) {
     mood = 'Happy';
     color = '#6ee7b7';
+  } else if (emotion === 'disgusted') {
+    mood = 'Disgusted';
+    color = '#fbbf24';
+  } else if (emotion === 'angry') {
+    mood = 'Angry';
+    color = '#fb7185';
+  } else if (emotion === 'skeptical') {
+    mood = 'Skeptical';
+    color = '#c4b5fd';
+  } else if (emotion === 'stressed') {
+    mood = 'Stressed';
+    color = '#fca5a5';
+  } else if (emotion === 'sad') {
+    mood = 'Sad';
+    color = '#93c5fd';
   } else if (emotion === 'frowning') {
     mood = 'Frowning';
     color = '#fcd34d';
@@ -105,23 +140,66 @@ export function describeUserMoodAndMicroExpression(
   let microExpression = 'Eye Contact';
   if (surprise > 0.34) {
     microExpression = 'Wide Eyes';
-  } else if (smile > 0.36 && squint > 0.24) {
+  } else if (noseSneer > 0.3 && smile < 0.28) {
+    microExpression = 'Nose Wrinkle';
+  } else if (smile > 0.36 && squint > 0.24 && smirk < 0.36) {
     microExpression = 'Eye Crinkle';
+  } else if (smirk > 0.3 && smile < 0.42) {
+    microExpression = 'Asymmetric Smirk';
+  } else if (browAsymmetry > 0.3 && smile < 0.36) {
+    microExpression = 'Raised Eyebrow';
   } else if (smile > 0.22) {
     microExpression = 'Smile';
   } else if (frown > 0.24 && browFurrow > 0.22) {
     microExpression = 'Frown + Furrow';
   } else if (frown > 0.22) {
     microExpression = 'Lip Frown';
+  } else if (lipCompression > 0.32) {
+    microExpression = 'Lip Press';
+  } else if (mouthPucker > 0.35) {
+    microExpression = 'Lip Pucker';
   } else if (browFurrow > 0.25) {
     microExpression = 'Brow Furrow';
   } else if (browLift > 0.26) {
     microExpression = 'Brow Lift';
   } else if (squint > 0.26) {
     microExpression = 'Squint';
+  } else if (gazeAversion > 0.36) {
+    microExpression = 'Gaze Aversion';
   }
 
-  return { mood, microExpression, color };
+  const expressions =
+    visualPresence.activeExpressions && visualPresence.activeExpressions.length > 0
+      ? visualPresence.activeExpressions
+      : [microExpression];
+  const confidence =
+    typeof visualPresence.emotionConfidence === 'number' &&
+    visualPresence.emotionConfidence > 0
+      ? Math.round(visualPresence.emotionConfidence * 100)
+      : null;
+
+  return { mood, microExpression, color, confidence, expressions };
+}
+
+/**
+ * Formats the on-device deception/stress cue reading for compact display inside the camera PiP.
+ */
+export function describeDeceptionCueDisplay(
+  visualPresence: VisualPresenceData | null,
+): DeceptionCueDisplay | null {
+  if (!visualPresence?.faceDetected || !visualPresence.deceptionCues) return null;
+  const dc = visualPresence.deceptionCues;
+  const color =
+    dc.level === 'high' ? '#fb7185' : dc.level === 'elevated' ? '#fbbf24' : '#34d399';
+  return {
+    label: dc.label,
+    score: dc.score,
+    level: dc.level,
+    color,
+    signals: dc.signals,
+    blinkRatePerMin: dc.blinkRatePerMin,
+    calibrated: dc.calibrated,
+  };
 }
 
 /**
@@ -294,6 +372,8 @@ type ResizeCorner = 'top-right' | 'top-left' | 'bottom-right';
 interface WebcamPipWidgetProps {
   webcamEnabled: boolean;
   debugMode: boolean;
+  emotionTrackingEnabled?: boolean;
+  lieDetectionEnabled?: boolean;
   webcamVideoRef: React.RefObject<HTMLVideoElement | null>;
   visualPresence: VisualPresenceData | null;
 }
@@ -301,6 +381,8 @@ interface WebcamPipWidgetProps {
 export const WebcamPipWidget: React.FC<WebcamPipWidgetProps> = ({
   webcamEnabled,
   debugMode,
+  emotionTrackingEnabled = true,
+  lieDetectionEnabled = true,
   webcamVideoRef,
   visualPresence,
 }) => {
@@ -694,7 +776,12 @@ export const WebcamPipWidget: React.FC<WebcamPipWidgetProps> = ({
     setSnapPreview(null);
   };
 
-  const reading = describeUserMoodAndMicroExpression(visualPresence);
+  const reading = emotionTrackingEnabled
+    ? describeUserMoodAndMicroExpression(visualPresence)
+    : null;
+  const deceptionDisplay = lieDetectionEnabled
+    ? describeDeceptionCueDisplay(visualPresence)
+    : null;
   const customMediaHeight =
     customWidth !== null ? Math.round(customWidth * WEBCAM_PIP_ASPECT) : undefined;
 
@@ -711,6 +798,13 @@ export const WebcamPipWidget: React.FC<WebcamPipWidgetProps> = ({
       : {}),
   };
 
+  const deceptionBorderClass =
+    deceptionDisplay?.level === 'high'
+      ? 'is-deception-high'
+      : deceptionDisplay?.level === 'elevated'
+        ? 'is-deception-elevated'
+        : '';
+
   return (
     <div
       ref={pipRef}
@@ -722,7 +816,7 @@ export const WebcamPipWidget: React.FC<WebcamPipWidgetProps> = ({
             : 'is-free'
       } ${isDragging ? 'is-dragging' : ''} ${isResizing ? 'is-resizing' : ''} ${
         snapPreview ? 'is-snap-ready' : ''
-      }`}
+      } ${deceptionBorderClass}`}
       style={inlinePositionStyle}
       aria-label="Draggable and resizable webcam eye tracking preview"
       onPointerDown={handlePointerDown}
@@ -768,10 +862,19 @@ export const WebcamPipWidget: React.FC<WebcamPipWidgetProps> = ({
         <span
           className="webcam-pip-mood"
           style={{ color: reading?.color ?? 'var(--text-secondary)' }}
-          title={reading ? `${reading.mood} - ${reading.microExpression}` : undefined}
+          title={
+            reading
+              ? `${reading.mood}${reading.confidence !== null ? ` (${reading.confidence}%)` : ''} - ${reading.microExpression}`
+              : undefined
+          }
         >
           {reading ? (
             <>
+              <span
+                className="webcam-pip-status-dot"
+                style={{ backgroundColor: reading.color }}
+                aria-hidden="true"
+              />
               <span className="webcam-pip-mood-label">{reading.mood}</span>
               <span className="webcam-pip-mood-sep" aria-hidden="true">
                 ·
@@ -807,6 +910,64 @@ export const WebcamPipWidget: React.FC<WebcamPipWidgetProps> = ({
           </button>
         </span>
       </div>
+
+      {(reading || deceptionDisplay) && (
+        <div className="webcam-pip-telemetry">
+          {reading && reading.expressions.length > 0 && (
+            <div
+              className="webcam-pip-expressions"
+              aria-label="Detected facial expressions"
+            >
+              {reading.expressions.slice(0, 3).map((exprLabel) => (
+                <span key={exprLabel} className="webcam-pip-expr-chip">
+                  {exprLabel}
+                </span>
+              ))}
+            </div>
+          )}
+
+          {deceptionDisplay && (
+            <div
+              className={`webcam-pip-deception level-${deceptionDisplay.level}`}
+              role="status"
+              aria-label={`Deception cue reading: ${deceptionDisplay.label} ${deceptionDisplay.score} percent`}
+              title="Experimental on-device behavioral cue meter (gaze aversion, blink spikes, lip press, facial asymmetry). Not a scientific polygraph."
+            >
+              <div className="webcam-pip-deception-row">
+                <span
+                  className="webcam-pip-deception-label"
+                  style={{ color: deceptionDisplay.color }}
+                >
+                  <span
+                    className="webcam-pip-status-dot"
+                    style={{ backgroundColor: deceptionDisplay.color }}
+                    aria-hidden="true"
+                  />
+                  <span>{deceptionDisplay.label}</span>
+                </span>
+                <span className="webcam-pip-deception-score">
+                  {deceptionDisplay.score}%
+                  {debugMode ? ` · ${deceptionDisplay.blinkRatePerMin} bpm` : ''}
+                </span>
+              </div>
+              <div className="webcam-pip-deception-track" aria-hidden="true">
+                <div
+                  className="webcam-pip-deception-fill"
+                  style={{
+                    width: `${Math.max(4, Math.min(100, deceptionDisplay.score))}%`,
+                    backgroundColor: deceptionDisplay.color,
+                  }}
+                />
+              </div>
+              {deceptionDisplay.signals.length > 0 && (
+                <div className="webcam-pip-deception-signals">
+                  {deceptionDisplay.signals.slice(0, 2).join(' · ')}
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+      )}
     </div>
   );
 };

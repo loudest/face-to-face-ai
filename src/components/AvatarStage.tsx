@@ -30,6 +30,8 @@ interface AvatarStageProps {
   onMountCanvas: (el: HTMLDivElement | null) => void;
   webcamEnabled: boolean;
   webcamDebugOverlay: boolean;
+  webcamEmotionTrackingEnabled: boolean;
+  webcamLieDetectionEnabled: boolean;
   webcamVideoRef: React.RefObject<HTMLVideoElement | null>;
   visualPresence: VisualPresenceData | null;
 }
@@ -67,6 +69,8 @@ export const AvatarStage: React.FC<AvatarStageProps> = ({
   onMountCanvas,
   webcamEnabled,
   webcamDebugOverlay,
+  webcamEmotionTrackingEnabled,
+  webcamLieDetectionEnabled,
   webcamVideoRef,
   visualPresence,
 }) => {
@@ -253,10 +257,12 @@ export const AvatarStage: React.FC<AvatarStageProps> = ({
         )}
       </div>
 
-      {/* Draggable PiP webcam preview with optional eye/head tracking debug overlay */}
+      {/* Draggable PiP webcam preview with emotion, expressions, lie-cue meter, and debug overlay */}
       <WebcamPipWidget
         webcamEnabled={webcamEnabled}
         debugMode={webcamDebugOverlay}
+        emotionTrackingEnabled={webcamEmotionTrackingEnabled}
+        lieDetectionEnabled={webcamLieDetectionEnabled}
         webcamVideoRef={webcamVideoRef}
         visualPresence={visualPresence}
       />

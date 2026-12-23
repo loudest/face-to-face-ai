@@ -450,6 +450,8 @@ function loadPersistedSettings(): PipelineSettings {
         bargeInEnabled: restrictedPatch.bargeInEnabled,
         webcamPresenceEnabled: false,
         webcamDebugOverlay: false,
+        webcamEmotionTrackingEnabled: true,
+        webcamLieDetectionEnabled: true,
         guardrails: { ...DEFAULT_SETTINGS.guardrails },
       };
     }
@@ -509,6 +511,14 @@ function loadPersistedSettings(): PipelineSettings {
         typeof parsed.webcamDebugOverlay === 'boolean'
           ? parsed.webcamDebugOverlay
           : baseDefaults.webcamDebugOverlay,
+      webcamEmotionTrackingEnabled:
+        typeof parsed.webcamEmotionTrackingEnabled === 'boolean'
+          ? parsed.webcamEmotionTrackingEnabled
+          : baseDefaults.webcamEmotionTrackingEnabled,
+      webcamLieDetectionEnabled:
+        typeof parsed.webcamLieDetectionEnabled === 'boolean'
+          ? parsed.webcamLieDetectionEnabled
+          : baseDefaults.webcamLieDetectionEnabled,
       guardrails: {
         ...DEFAULT_SETTINGS.guardrails,
         ...(parsed.guardrails && typeof parsed.guardrails === 'object' ? parsed.guardrails : {}),
@@ -728,6 +738,7 @@ export const App: React.FC = () => {
       await visionRef.current?.dispose();
       setVisualPresence(null);
       avatarRef.current?.updateVisualPresence(null);
+      orch.updateVisualPresence(null);
       setSettings((prev) => ({ ...prev, webcamPresenceEnabled: false }));
     }
     await orch.endCall();
@@ -888,6 +899,7 @@ export const App: React.FC = () => {
       vision.stop();
       setVisualPresence(null);
       avatar.updateVisualPresence(null);
+      orch.updateVisualPresence(null);
       setSettings((prev) => ({ ...prev, webcamPresenceEnabled: false }));
       return;
     }
@@ -902,6 +914,7 @@ export const App: React.FC = () => {
         (data) => {
           setVisualPresence(data);
           avatar.updateVisualPresence(data);
+          orch.updateVisualPresence(data);
         },
         (progress) => orch.reportVisionProgress(progress),
       );
@@ -910,6 +923,7 @@ export const App: React.FC = () => {
       setSettings((prev) => ({ ...prev, webcamPresenceEnabled: false }));
       setVisualPresence(null);
       avatar.updateVisualPresence(null);
+      orch.updateVisualPresence(null);
     }
   }, [settings.webcamPresenceEnabled]);
 
@@ -988,6 +1002,8 @@ export const App: React.FC = () => {
             onMountCanvas={handleMountCanvas}
             webcamEnabled={settings.webcamPresenceEnabled}
             webcamDebugOverlay={settings.webcamDebugOverlay}
+            webcamEmotionTrackingEnabled={settings.webcamEmotionTrackingEnabled}
+            webcamLieDetectionEnabled={settings.webcamLieDetectionEnabled}
             webcamVideoRef={webcamVideoRef}
             visualPresence={visualPresence}
           />

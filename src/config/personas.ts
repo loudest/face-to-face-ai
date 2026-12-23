@@ -382,6 +382,8 @@ export const DEFAULT_SETTINGS: PipelineSettings = {
   bargeInEnabled: true,
   webcamPresenceEnabled: false,
   webcamDebugOverlay: false,
+  webcamEmotionTrackingEnabled: true,
+  webcamLieDetectionEnabled: true,
   activePersonaId: 'sarah',
   guardrails: {
     agentModeEnabled: true,

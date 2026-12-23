@@ -31,6 +31,7 @@ import { AvatarController } from '../../avatar/AvatarController';
 import {
   ConversationOrchestrator,
   buildCompactMobileSystemPrompt,
+  buildVisualPresencePromptNote,
   normalizeConversationMessages,
 } from '../Orchestrator';
 import {
@@ -138,13 +139,18 @@ import {
 } from '../AssetPreloader';
 import {
   classifyUserFacialEmotion,
+  estimateEmotionConfidence,
+  evaluateDeceptionCues,
+  extractActiveFacialExpressions,
   extractFacialExpressionScores,
   extractTrackingDebugBoxes,
 } from '../../providers/vision/MediaPipePresenceProvider';
 import {
   WEBCAM_PIP_ASPECT,
+  WebcamPipWidget,
   clampWebcamPipPosition,
   clampWebcamPipSize,
+  describeDeceptionCueDisplay,
   describeUserMoodAndMicroExpression,
   projectNormalizedBoxToCoverCanvas,
   resolveWebcamPipDropPosition,
@@ -4972,5 +4978,270 @@ describe('Avatar selection landing screen and conversation call bar', () => {
     for (const persona of PERSONA_PRESETS) {
       expect(callBarHtml).not.toContain(persona.name);
     }
+  });
+});
+
+describe('Webcam emotion tracking, expression extraction, and lie/deception cue detection', () => {
+  it('classifies disgusted, angry, skeptical, stressed, and sad emotions with confidence and ranked expressions', () => {
+    const disgusted = extractFacialExpressionScores([
+      { categoryName: 'noseSneerLeft', score: 0.54 },
+      { categoryName: 'noseSneerRight', score: 0.5 },
+    ]);
+    expect(classifyUserFacialEmotion(disgusted)).toBe('disgusted');
+    expect(estimateEmotionConfidence('disgusted', disgusted)).toBeGreaterThan(0.75);
+    expect(extractActiveFacialExpressions(disgusted)).toContain('Nose Wrinkle');
+
+    const angry = extractFacialExpressionScores([
+      { categoryName: 'browDownLeft', score: 0.62 },
+      { categoryName: 'browDownRight', score: 0.6 },
+      { categoryName: 'mouthPressLeft', score: 0.56 },
+      { categoryName: 'mouthPressRight', score: 0.54 },
+      { categoryName: 'mouthRollLower', score: 0.35 },
+    ]);
+    expect(classifyUserFacialEmotion(angry)).toBe('angry');
+    const angryExpressions = extractActiveFacialExpressions(angry);
+    expect(angryExpressions).toContain('Brow Furrow');
+    expect(angryExpressions).toContain('Lip Press');
+
+    const skeptical = extractFacialExpressionScores([
+      { categoryName: 'browOuterUpRight', score: 0.52 },
+      { categoryName: 'browOuterUpLeft', score: 0.04 },
+      { categoryName: 'mouthSmileRight', score: 0.38 },
+      { categoryName: 'mouthSmileLeft', score: 0.04 },
+    ]);
+    expect(classifyUserFacialEmotion(skeptical)).toBe('skeptical');
+    const skepticalExpressions = extractActiveFacialExpressions(skeptical);
+    expect(skepticalExpressions).toContain('Asymmetric Smirk');
+    expect(skepticalExpressions).toContain('Raised Eyebrow');
+
+    const stressed = extractFacialExpressionScores([
+      { categoryName: 'mouthPressLeft', score: 0.52 },
+      { categoryName: 'mouthPressRight', score: 0.5 },
+      { categoryName: 'mouthRollLower', score: 0.48 },
+      { categoryName: 'mouthRollUpper', score: 0.42 },
+      { categoryName: 'mouthStretchLeft', score: 0.38 },
+      { categoryName: 'mouthStretchRight', score: 0.36 },
+    ]);
+    expect(classifyUserFacialEmotion(stressed)).toBe('stressed');
+
+    const sad = extractFacialExpressionScores([
+      { categoryName: 'mouthFrownLeft', score: 0.42 },
+      { categoryName: 'mouthFrownRight', score: 0.44 },
+      { categoryName: 'browInnerUp', score: 0.48 },
+    ]);
+    expect(classifyUserFacialEmotion(sad)).toBe('sad');
+  });
+
+  it('evaluates deception cues accurately from Steady to Guarded to Lie Cues without false alarms on calm glances', () => {
+    // 1. Calm steady eye contact stays low / Steady
+    const calm = evaluateDeceptionCues(extractFacialExpressionScores([]), {
+      blinkRatePerMin: 15,
+      baselineBlinkRate: 16,
+      headYaw: 0.02,
+      calibrated: true,
+    });
+    expect(calm.level).toBe('low');
+    expect(calm.label).toBe('Steady');
+    expect(calm.score).toBeLessThan(20);
+    expect(calm.signals).toHaveLength(0);
+
+    // 2. Genuine warm Duchenne smile stays Steady
+    const genuineSmile = evaluateDeceptionCues(
+      extractFacialExpressionScores([
+        { categoryName: 'mouthSmileLeft', score: 0.58 },
+        { categoryName: 'mouthSmileRight', score: 0.6 },
+        { categoryName: 'cheekSquintLeft', score: 0.38 },
+        { categoryName: 'cheekSquintRight', score: 0.36 },
+        { categoryName: 'eyeSquintLeft', score: 0.34 },
+        { categoryName: 'eyeSquintRight', score: 0.34 },
+      ]),
+      { blinkRatePerMin: 16, baselineBlinkRate: 16, headYaw: 0.01 },
+    );
+    expect(genuineSmile.level).toBe('low');
+    expect(genuineSmile.label).toBe('Steady');
+
+    // 3. Isolated brief look away does not trigger Guarded or Lie Cues alone
+    const briefGlance = evaluateDeceptionCues(
+      extractFacialExpressionScores([
+        { categoryName: 'eyeLookOutLeft', score: 0.52 },
+        { categoryName: 'eyeLookInRight', score: 0.5 },
+      ]),
+      { blinkRatePerMin: 16, baselineBlinkRate: 16, headYaw: 0.05 },
+    );
+    expect(briefGlance.level).toBe('low');
+    expect(briefGlance.label).toBe('Steady');
+
+    // 4. Concurrent gaze aversion + lip compression rises to Guarded
+    const guarded = evaluateDeceptionCues(
+      extractFacialExpressionScores([
+        { categoryName: 'eyeLookOutLeft', score: 0.68 },
+        { categoryName: 'eyeLookInRight', score: 0.64 },
+        { categoryName: 'mouthPressLeft', score: 0.58 },
+        { categoryName: 'mouthPressRight', score: 0.56 },
+        { categoryName: 'mouthRollLower', score: 0.42 },
+      ]),
+      { blinkRatePerMin: 18, baselineBlinkRate: 16, headYaw: 0.12 },
+    );
+    expect(guarded.level).toBe('elevated');
+    expect(guarded.label).toBe('Guarded');
+    expect(guarded.signals).toContain('Gaze Aversion');
+    expect(guarded.signals).toContain('Lip Press');
+
+    // 5. Multi-cue burst (gaze aversion + lip press + blink spike + asymmetric smirk) triggers Lie Cues
+    const highLieCues = evaluateDeceptionCues(
+      extractFacialExpressionScores([
+        { categoryName: 'eyeLookOutRight', score: 0.74 },
+        { categoryName: 'eyeLookInLeft', score: 0.72 },
+        { categoryName: 'mouthPressLeft', score: 0.68 },
+        { categoryName: 'mouthPressRight', score: 0.66 },
+        { categoryName: 'mouthRollLower', score: 0.55 },
+        { categoryName: 'mouthSmileRight', score: 0.48 },
+        { categoryName: 'mouthSmileLeft', score: 0.04 },
+      ]),
+      { blinkRatePerMin: 38, baselineBlinkRate: 16, headYaw: 0.34, calibrated: true },
+    );
+    expect(highLieCues.level).toBe('high');
+    expect(highLieCues.label).toBe('Lie Cues');
+    expect(highLieCues.score).toBeGreaterThanOrEqual(62);
+    expect(highLieCues.signals).toContain('Gaze Aversion');
+    expect(highLieCues.signals).toContain('Lip Press');
+    expect(highLieCues.signals).toContain('Blink Spike');
+  });
+
+  it('renders emotion, active expression chips, and deception-cue meter in WebcamPipWidget and respects toggles', () => {
+    expect(DEFAULT_SETTINGS.webcamEmotionTrackingEnabled).toBe(true);
+    expect(DEFAULT_SETTINGS.webcamLieDetectionEnabled).toBe(true);
+
+    const presence = {
+      faceDetected: true,
+      headX: 0,
+      headY: 0,
+      headYaw: 0.3,
+      headPitch: 0,
+      smileScore: 0.2,
+      smirkScore: 0.45,
+      lipCompressionScore: 0.52,
+      gazeAversionScore: 0.68,
+      emotionConfidence: 0.86,
+      detectedEmotion: 'skeptical' as const,
+      activeExpressions: ['Asymmetric Smirk', 'Lip Press', 'Gaze Aversion'],
+      deceptionCues: {
+        score: 74,
+        level: 'high' as const,
+        label: 'Lie Cues' as const,
+        signals: ['Gaze Aversion', 'Lip Press', 'Asymmetric Smirk'],
+        blinkRatePerMin: 34,
+        calibrated: true,
+      },
+      timestamp: 1000,
+    };
+
+    const moodDisplay = describeUserMoodAndMicroExpression(presence);
+    expect(moodDisplay?.mood).toBe('Skeptical');
+    expect(moodDisplay?.microExpression).toBe('Asymmetric Smirk');
+    expect(moodDisplay?.confidence).toBe(86);
+    expect(moodDisplay?.expressions).toEqual(['Asymmetric Smirk', 'Lip Press', 'Gaze Aversion']);
+
+    const deceptionDisplay = describeDeceptionCueDisplay(presence);
+    expect(deceptionDisplay?.label).toBe('Lie Cues');
+    expect(deceptionDisplay?.score).toBe(74);
+
+    const fullHtml = renderToStaticMarkup(
+      React.createElement(WebcamPipWidget, {
+        webcamEnabled: true,
+        debugMode: true,
+        emotionTrackingEnabled: true,
+        lieDetectionEnabled: true,
+        webcamVideoRef: { current: null },
+        visualPresence: presence,
+      }),
+    );
+    expect(fullHtml).toContain('Skeptical');
+    expect(fullHtml).toContain('Asymmetric Smirk');
+    expect(fullHtml).toContain('Lip Press');
+    expect(fullHtml).toContain('Lie Cues');
+    expect(fullHtml).toContain('74%');
+    expect(fullHtml).toContain('34 bpm');
+    expect(fullHtml).toContain('is-deception-high');
+
+    // Hiding both toggles omits emotion chips and deception cue meter cleanly
+    const minimalHtml = renderToStaticMarkup(
+      React.createElement(WebcamPipWidget, {
+        webcamEnabled: true,
+        debugMode: false,
+        emotionTrackingEnabled: false,
+        lieDetectionEnabled: false,
+        webcamVideoRef: { current: null },
+        visualPresence: presence,
+      }),
+    );
+    expect(minimalHtml).not.toContain('Lie Cues');
+    expect(minimalHtml).not.toContain('Skeptical');
+    expect(minimalHtml).not.toContain('webcam-pip-telemetry');
+  });
+
+  it('builds live visual prompt cues for Orchestrator only when face is fresh and toggles are enabled, and drives AvatarController skeptical/deception micro-expressions', () => {
+    const presence = {
+      faceDetected: true,
+      headX: 0,
+      headY: 0,
+      headYaw: 0.2,
+      headPitch: 0,
+      smileScore: 0.1,
+      detectedEmotion: 'skeptical' as const,
+      activeExpressions: ['Raised Eyebrow', 'Lip Press'],
+      deceptionCues: {
+        score: 71,
+        level: 'high' as const,
+        label: 'Lie Cues' as const,
+        signals: ['Gaze Aversion', 'Lip Press'],
+        blinkRatePerMin: 32,
+        calibrated: true,
+      },
+      timestamp: 500,
+    };
+
+    const note = buildVisualPresencePromptNote(presence, {
+      emotionTrackingEnabled: true,
+      lieDetectionEnabled: true,
+      updatedAtMs: 10_000,
+      nowMs: 11_200,
+    });
+    expect(note).toContain('Detected emotion: skeptical');
+    expect(note).toContain('Raised Eyebrow, Lip Press');
+    expect(note).toContain('Lie Cues (71/100; cues: Gaze Aversion, Lip Press)');
+    expect(note).toContain('not a scientific polygraph');
+
+    // Stale frame (> 5s old) returns empty prompt note
+    expect(
+      buildVisualPresencePromptNote(presence, {
+        emotionTrackingEnabled: true,
+        lieDetectionEnabled: true,
+        updatedAtMs: 10_000,
+        nowMs: 20_000,
+      }),
+    ).toBe('');
+
+    // Toggled off returns empty prompt note
+    expect(
+      buildVisualPresencePromptNote(presence, {
+        emotionTrackingEnabled: false,
+        lieDetectionEnabled: false,
+        updatedAtMs: 10_000,
+        nowMs: 10_500,
+      }),
+    ).toBe('');
+
+    // AvatarController responds with raised curious eyebrow when skeptical + high lie cues
+    const ctrl = new AvatarController();
+    const internal = ctrl as unknown as {
+      stepAnimation: (dt: number) => void;
+      currentWeights: Record<string, number>;
+    };
+    ctrl.updateVisualPresence(presence);
+    for (let i = 0; i < 30; i += 1) {
+      internal.stepAnimation(0.033);
+    }
+    expect(internal.currentWeights.browOuterUpRight ?? 0).toBeGreaterThan(0.25);
   });
 });

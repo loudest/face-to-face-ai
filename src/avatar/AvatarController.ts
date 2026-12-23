@@ -816,13 +816,23 @@ export class AvatarController implements IAvatarController {
       } else if (
         frownScore > 0.16 ||
         userEmotion === 'frowning' ||
-        userEmotion === 'concerned'
+        userEmotion === 'concerned' ||
+        userEmotion === 'stressed' ||
+        userEmotion === 'sad' ||
+        userEmotion === 'angry' ||
+        userEmotion === 'disgusted'
       ) {
         const frownStrength = Math.min(
           0.8,
           Math.max(
             (frownScore - 0.12) * 1.05,
-            userEmotion === 'frowning' ? 0.55 : userEmotion === 'concerned' ? 0.36 : 0,
+            userEmotion === 'frowning' || userEmotion === 'angry'
+              ? 0.55
+              : userEmotion === 'sad' || userEmotion === 'disgusted'
+                ? 0.45
+                : userEmotion === 'concerned' || userEmotion === 'stressed'
+                  ? 0.36
+                  : 0,
           ),
         );
         // Relax resting smile so the avatar responds with genuine empathetic concern
@@ -844,6 +854,21 @@ export class AvatarController implements IAvatarController {
         desired.eyeSquintRight = Math.min(0.55, (desired.eyeSquintRight ?? 0) + frownStrength * 0.28);
         webcamEmpatheticRoll = 0.052 * frownStrength;
         webcamAttentivePitch = 0.022 * frownStrength;
+      }
+
+      if (userEmotion === 'skeptical') {
+        desired.browOuterUpRight = Math.min(0.7, (desired.browOuterUpRight ?? 0) + 0.32);
+        desired.browDownLeft = Math.min(0.55, (desired.browDownLeft ?? 0) + 0.2);
+        desired.eyeSquintLeft = Math.min(0.45, (desired.eyeSquintLeft ?? 0) + 0.16);
+        webcamEmpatheticRoll = -0.04;
+      }
+
+      if (vp.deceptionCues?.level === 'high') {
+        // Subtle perceptive eyebrow raise and attentive squint when high deception cues register
+        desired.browOuterUpRight = Math.min(0.72, (desired.browOuterUpRight ?? 0) + 0.26);
+        desired.eyeSquintLeft = Math.min(0.5, (desired.eyeSquintLeft ?? 0) + 0.16);
+        desired.eyeSquintRight = Math.min(0.5, (desired.eyeSquintRight ?? 0) + 0.12);
+        webcamEmpatheticRoll = -0.042;
       }
 
       if (surpriseScore > 0.22 || userEmotion === 'surprised') {

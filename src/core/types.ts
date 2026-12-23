@@ -117,7 +117,29 @@ export type DetectedUserEmotion =
   | 'frowning'
   | 'concerned'
   | 'surprised'
-  | 'focused';
+  | 'focused'
+  | 'skeptical'
+  | 'stressed'
+  | 'angry'
+  | 'disgusted'
+  | 'sad';
+
+export type DeceptionCueLevel = 'low' | 'elevated' | 'high';
+
+export interface DeceptionCueReading {
+  /** Heuristic behavioral deception/stress cue score in [0, 100]. */
+  score: number;
+  /** Categorized cue intensity: low (Steady), elevated (Guarded), high (Lie Cues). */
+  level: DeceptionCueLevel;
+  /** Concise status label displayed in the camera widget. */
+  label: 'Steady' | 'Guarded' | 'Lie Cues';
+  /** Active behavioral micro-cues contributing to the score (e.g. Gaze Aversion, Lip Press). */
+  signals: string[];
+  /** Current rolling blink rate (blinks per minute) estimated locally from eyeBlink blendshapes. */
+  blinkRatePerMin: number;
+  /** Whether enough frames have elapsed to build a rolling behavioral baseline. */
+  calibrated: boolean;
+}
 
 export interface NormalizedBox {
   x: number;
@@ -165,8 +187,36 @@ export interface VisualPresenceData {
   squintScore?: number;
   /** Normalized surprise / eye-widen intensity in [0, 1]. */
   surpriseScore?: number;
+  /** Normalized lip press / inward lip roll tension in [0, 1]. */
+  lipCompressionScore?: number;
+  /** Normalized eye gaze aversion (looking away / darting eyes) in [0, 1]. */
+  gazeAversionScore?: number;
+  /** Normalized left-vs-right facial asymmetry (smirk / uneven brow) in [0, 1]. */
+  asymmetryScore?: number;
+  /** Normalized nose wrinkle / sneer intensity in [0, 1]. */
+  noseSneerScore?: number;
+  /** Normalized combined mouth/jaw/brow micro-tension in [0, 1]. */
+  tensionScore?: number;
+  /** Normalized unilateral smirk intensity in [0, 1]. */
+  smirkScore?: number;
+  /** Normalized one-sided brow raise asymmetry in [0, 1]. */
+  browAsymmetryScore?: number;
+  /** Normalized mouth pucker intensity in [0, 1]. */
+  mouthPuckerScore?: number;
+  /** Normalized cheek puff intensity in [0, 1]. */
+  cheekPuffScore?: number;
+  /** Normalized jaw open intensity in [0, 1]. */
+  jawOpenScore?: number;
+  /** Current rolling blinks-per-minute estimate computed locally. */
+  blinkRatePerMin?: number;
+  /** Estimated confidence [0, 1] for the classified facial emotion. */
+  emotionConfidence?: number;
+  /** Ranked active facial expressions and micro-expressions currently visible. */
+  activeExpressions?: string[];
   /** Classified real-time facial emotion reading for empathetic avatar micro-expressions. */
   detectedEmotion?: DetectedUserEmotion;
+  /** Experimental on-device deception/stress micro-cue telemetry (not a scientific polygraph). */
+  deceptionCues?: DeceptionCueReading | null;
   /** Normalized MediaPipe tracking boxes for optional camera debug mode overlay. */
   debugBoxes?: WebcamTrackingDebugBoxes | null;
   /** Optional diagnostic string surfaced only in Camera Debug Mode if tracking encounters an issue. */
@@ -266,6 +316,8 @@ export interface PipelineSettings {
   bargeInEnabled: boolean;
   webcamPresenceEnabled: boolean;
   webcamDebugOverlay: boolean;
+  webcamEmotionTrackingEnabled: boolean;
+  webcamLieDetectionEnabled: boolean;
   activePersonaId: string;
   guardrails: GuardrailConfig;
 }

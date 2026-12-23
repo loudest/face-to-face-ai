@@ -17,6 +17,7 @@ import type {
   SynthesizedAudioChunk,
   TranscriptEntry,
   TurnTelemetry,
+  VisualPresenceData,
 } from './types';
 import { CueTagParser, ThinkBlockFilter, stripCueTags } from './CueTagParser';
 import {
@@ -334,6 +335,48 @@ export function buildCompactMobileSystemPrompt(persona: PersonaPreset): string {
   ].join(' ');
 }
 
+export function buildVisualPresencePromptNote(
+  presence: VisualPresenceData | null,
+  options: {
+    emotionTrackingEnabled: boolean;
+    lieDetectionEnabled: boolean;
+    updatedAtMs?: number;
+    nowMs?: number;
+    maxAgeMs?: number;
+  },
+): string {
+  if (!presence?.faceDetected) return '';
+  if (!options.emotionTrackingEnabled && !options.lieDetectionEnabled) return '';
+  const maxAgeMs = options.maxAgeMs ?? 5000;
+  if (
+    typeof options.updatedAtMs === 'number' &&
+    typeof options.nowMs === 'number' &&
+    options.nowMs - options.updatedAtMs > maxAgeMs
+  ) {
+    return '';
+  }
+
+  const lines: string[] = ['Live on-device webcam visual cues for the user right now:'];
+  if (options.emotionTrackingEnabled) {
+    const emotion = presence.detectedEmotion ?? 'neutral';
+    const expressions = (presence.activeExpressions ?? []).slice(0, 3);
+    lines.push(
+      `- Detected emotion: ${emotion}${expressions.length > 0 ? ` (expressions: ${expressions.join(', ')})` : ''}.`,
+    );
+  }
+  if (options.lieDetectionEnabled && presence.deceptionCues) {
+    const dc = presence.deceptionCues;
+    const cuesText = dc.signals.length > 0 ? `; cues: ${dc.signals.slice(0, 3).join(', ')}` : '';
+    lines.push(
+      `- Behavioral deception-cue tracker (heuristic micro-expression indicator, not a scientific polygraph): ${dc.label} (${dc.score}/100${cuesText}).`,
+    );
+  }
+  lines.push(
+    '- Use these visual cues naturally when relevant (for example, empathize if they look stressed, or playfully react if they ask whether they seem truthful or show strong deception cues). Never claim clinical certainty and do not recite raw numbers unless asked.',
+  );
+  return lines.join('\n');
+}
+
 export class ConversationOrchestrator {
   private vad: IVADProvider;
   private stt: ISTTProvider;
@@ -390,6 +433,8 @@ export class ConversationOrchestrator {
 
   private activeReminders: ActiveLocalReminder[] = [];
   private triggeredReminder: TriggeredReminderAlert | null = null;
+  private latestVisualPresence: VisualPresenceData | null = null;
+  private latestVisualPresenceUpdatedAt = 0;
 
   constructor(
     initialSettings: PipelineSettings,
@@ -688,6 +733,11 @@ export class ConversationOrchestrator {
 
   public reportVisionProgress(progress: ModelLoadProgress): void {
     this.updateModelProgress(progress);
+  }
+
+  public updateVisualPresence(data: VisualPresenceData | null): void {
+    this.latestVisualPresence = data;
+    this.latestVisualPresenceUpdatedAt = data ? Date.now() : 0;
   }
 
   /**
@@ -1744,6 +1794,8 @@ export class ConversationOrchestrator {
     clearAllLocalReminders();
     this.activeReminders = [];
     this.triggeredReminder = null;
+    this.latestVisualPresence = null;
+    this.latestVisualPresenceUpdatedAt = 0;
 
     await this.llm.resetChat().catch(() => {});
     await Promise.all([
@@ -2312,7 +2364,20 @@ export class ConversationOrchestrator {
         const skillSection = compactMobilePromptMode
           ? ''
           : this.skillRegistry.buildSkillPromptSection(guardrailsCfg);
-        const activeSystemPrompt = [basePersonaPrompt, guardrailSection, skillSection]
+        const visualPresenceSection = compactMobilePromptMode
+          ? ''
+          : buildVisualPresencePromptNote(this.latestVisualPresence, {
+              emotionTrackingEnabled: this.settings.webcamEmotionTrackingEnabled ?? true,
+              lieDetectionEnabled: this.settings.webcamLieDetectionEnabled ?? true,
+              updatedAtMs: this.latestVisualPresenceUpdatedAt,
+              nowMs: Date.now(),
+            });
+        const activeSystemPrompt = [
+          basePersonaPrompt,
+          guardrailSection,
+          skillSection,
+          visualPresenceSection,
+        ]
           .filter(Boolean)
           .join('\n\n');
         const finalReplySystemPrompt = compactMobilePromptMode
@@ -2320,6 +2385,7 @@ export class ConversationOrchestrator {
           : [
               basePersonaPrompt,
               guardrailSection,
+              visualPresenceSection,
               'All local skill lookups for this turn are finished. Respond directly to the user in natural spoken English starting with a [mood:...] tag. Do not emit any [skill:...] or <tool_call> tags.',
             ]
               .filter(Boolean)

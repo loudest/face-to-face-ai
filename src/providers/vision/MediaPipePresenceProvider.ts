@@ -1,6 +1,8 @@
 import type { FaceLandmarker } from '@mediapipe/tasks-vision';
 import type { IVisionPresenceProvider } from '../../core/interfaces';
 import type {
+  DeceptionCueLevel,
+  DeceptionCueReading,
   DetectedUserEmotion,
   ModelLoadProgress,
   NormalizedBox,
@@ -172,6 +174,17 @@ export interface FacialExpressionScores {
   browFurrowScore: number;
   squintScore: number;
   surpriseScore: number;
+  lipCompressionScore?: number;
+  gazeAversionScore?: number;
+  asymmetryScore?: number;
+  noseSneerScore?: number;
+  tensionScore?: number;
+  blinkScore?: number;
+  smirkScore?: number;
+  browAsymmetryScore?: number;
+  mouthPuckerScore?: number;
+  cheekPuffScore?: number;
+  jawOpenScore?: number;
 }
 
 export function extractFacialExpressionScores(
@@ -185,6 +198,17 @@ export function extractFacialExpressionScores(
       browFurrowScore: 0,
       squintScore: 0,
       surpriseScore: 0,
+      lipCompressionScore: 0,
+      gazeAversionScore: 0,
+      asymmetryScore: 0,
+      noseSneerScore: 0,
+      tensionScore: 0,
+      blinkScore: 0,
+      smirkScore: 0,
+      browAsymmetryScore: 0,
+      mouthPuckerScore: 0,
+      cheekPuffScore: 0,
+      jawOpenScore: 0,
     };
   }
   const map = new Map<string, number>();
@@ -192,18 +216,52 @@ export function extractFacialExpressionScores(
     map.set(cat.categoryName, cat.score);
   }
   const get = (name: string) => map.get(name) ?? 0;
-  const clamp01 = (v: number) => Math.min(1, Math.max(0, v));
 
-  const mouthSmile = (get('mouthSmileLeft') + get('mouthSmileRight')) * 0.5;
+  const mouthSmileLeft = get('mouthSmileLeft');
+  const mouthSmileRight = get('mouthSmileRight');
+  const mouthSmile = (mouthSmileLeft + mouthSmileRight) * 0.5;
   const cheekSquint = (get('cheekSquintLeft') + get('cheekSquintRight')) * 0.5;
   const eyeSquint = (get('eyeSquintLeft') + get('eyeSquintRight')) * 0.5;
-  const mouthFrown = (get('mouthFrownLeft') + get('mouthFrownRight')) * 0.5;
+  const mouthFrownLeft = get('mouthFrownLeft');
+  const mouthFrownRight = get('mouthFrownRight');
+  const mouthFrown = (mouthFrownLeft + mouthFrownRight) * 0.5;
   const mouthPress = (get('mouthPressLeft') + get('mouthPressRight')) * 0.5;
-  const browDown = (get('browDownLeft') + get('browDownRight')) * 0.5;
+  const mouthRoll = (get('mouthRollLower') + get('mouthRollUpper')) * 0.5;
+  const mouthShrug = (get('mouthShrugLower') + get('mouthShrugUpper')) * 0.5;
+  const mouthStretch = (get('mouthStretchLeft') + get('mouthStretchRight')) * 0.5;
+  const mouthClose = get('mouthClose');
+  const mouthLateral = Math.max(get('mouthLeft'), get('mouthRight'));
+  const browDownLeft = get('browDownLeft');
+  const browDownRight = get('browDownRight');
+  const browDown = (browDownLeft + browDownRight) * 0.5;
   const browInnerUp = get('browInnerUp');
-  const browOuterUp = (get('browOuterUpLeft') + get('browOuterUpRight')) * 0.5;
+  const browOuterUpLeft = get('browOuterUpLeft');
+  const browOuterUpRight = get('browOuterUpRight');
+  const browOuterUp = (browOuterUpLeft + browOuterUpRight) * 0.5;
   const eyeWide = (get('eyeWideLeft') + get('eyeWideRight')) * 0.5;
+  const eyeBlink = (get('eyeBlinkLeft') + get('eyeBlinkRight')) * 0.5;
   const jawOpen = get('jawOpen');
+  const noseSneer = (get('noseSneerLeft') + get('noseSneerRight')) * 0.5;
+  const mouthPucker = get('mouthPucker');
+  const cheekPuff = get('cheekPuff');
+
+  // Eye gaze deviation derived from ARKit eyeLook* blendshapes (both horizontal and vertical)
+  const lookLeft = (get('eyeLookOutLeft') + get('eyeLookInRight')) * 0.5;
+  const lookRight = (get('eyeLookOutRight') + get('eyeLookInLeft')) * 0.5;
+  const lookUp = (get('eyeLookUpLeft') + get('eyeLookUpRight')) * 0.5;
+  const lookDown = (get('eyeLookDownLeft') + get('eyeLookDownRight')) * 0.5;
+  const gazeAversionScore = clamp01(Math.max(lookLeft, lookRight, lookUp * 0.92, lookDown * 0.92));
+
+  // Unilateral smirk and eyebrow asymmetry
+  const smileAsym = Math.abs(mouthSmileLeft - mouthSmileRight);
+  const frownAsym = Math.abs(mouthFrownLeft - mouthFrownRight);
+  const browOuterAsym = Math.abs(browOuterUpLeft - browOuterUpRight);
+  const browDownAsym = Math.abs(browDownLeft - browDownRight);
+  const smirkScore = clamp01(smileAsym * 1.35 + (mouthSmile > 0.08 ? mouthLateral * 0.25 : 0));
+  const browAsymmetryScore = clamp01(Math.max(browOuterAsym, browDownAsym) * 1.35);
+  const asymmetryScore = clamp01(
+    Math.max(smirkScore, browAsymmetryScore, frownAsym * 1.2, mouthLateral * 0.75),
+  );
 
   const smileScore = clamp01(mouthSmile + cheekSquint * 0.22);
   const frownScore = clamp01(mouthFrown + mouthPress * 0.22 + browDown * 0.14);
@@ -211,6 +269,11 @@ export function extractFacialExpressionScores(
   const browFurrowScore = clamp01(browDown);
   const squintScore = clamp01(Math.max(eyeSquint, cheekSquint * 0.9));
   const surpriseScore = clamp01(browInnerUp * 0.42 + eyeWide * 0.4 + jawOpen * 0.18);
+  const lipCompressionScore = clamp01(mouthPress * 0.58 + mouthRoll * 0.52 + mouthShrug * 0.24);
+  const noseSneerScore = clamp01(noseSneer);
+  const tensionScore = clamp01(
+    lipCompressionScore * 0.45 + mouthStretch * 0.3 + browFurrowScore * 0.35 + mouthClose * 0.15,
+  );
 
   return {
     smileScore,
@@ -219,6 +282,17 @@ export function extractFacialExpressionScores(
     browFurrowScore,
     squintScore,
     surpriseScore,
+    lipCompressionScore,
+    gazeAversionScore,
+    asymmetryScore,
+    noseSneerScore,
+    tensionScore,
+    blinkScore: clamp01(eyeBlink),
+    smirkScore,
+    browAsymmetryScore,
+    mouthPuckerScore: clamp01(mouthPucker),
+    cheekPuffScore: clamp01(cheekPuff),
+    jawOpenScore: clamp01(jawOpen),
   };
 }
 
@@ -232,16 +306,43 @@ export function classifyUserFacialEmotion(
     browFurrowScore,
     squintScore,
     surpriseScore,
+    lipCompressionScore = 0,
+    noseSneerScore = 0,
+    tensionScore = 0,
+    smirkScore = 0,
+    browAsymmetryScore = 0,
   } = scores;
 
-  if (smileScore >= 0.46 && squintScore >= 0.26) {
+  if (noseSneerScore >= 0.36 && smileScore < 0.28) {
+    return 'disgusted';
+  }
+  if (
+    browFurrowScore >= 0.44 &&
+    (lipCompressionScore >= 0.34 || noseSneerScore >= 0.24 || tensionScore >= 0.52) &&
+    smileScore < 0.2
+  ) {
+    return 'angry';
+  }
+  if (smileScore >= 0.46 && squintScore >= 0.26 && smirkScore < 0.42) {
     return 'amused';
+  }
+  if (
+    (browAsymmetryScore >= 0.32 && smileScore < 0.36) ||
+    (smirkScore >= 0.34 && smileScore < 0.42)
+  ) {
+    return 'skeptical';
   }
   if (smileScore >= 0.24 && smileScore >= frownScore + 0.08) {
     return 'happy';
   }
   if (surpriseScore >= 0.34 && browLiftScore >= 0.28 && smileScore < 0.35) {
     return 'surprised';
+  }
+  if (lipCompressionScore >= 0.38 && tensionScore >= 0.34 && smileScore < 0.2) {
+    return 'stressed';
+  }
+  if (frownScore >= 0.26 && browLiftScore >= 0.3 && browFurrowScore < 0.22 && smileScore < 0.16) {
+    return 'sad';
   }
   if (frownScore >= 0.24 && (browFurrowScore >= 0.22 || frownScore >= 0.36)) {
     return 'frowning';
@@ -256,6 +357,297 @@ export function classifyUserFacialEmotion(
     return 'focused';
   }
   return 'neutral';
+}
+
+/**
+ * Estimates a normalized confidence [0.45, 0.99] for the classified facial emotion
+ * based on the strength of its primary supporting blendshapes.
+ */
+export function estimateEmotionConfidence(
+  emotion: DetectedUserEmotion,
+  scores: FacialExpressionScores,
+): number {
+  const {
+    smileScore,
+    frownScore,
+    browLiftScore,
+    browFurrowScore,
+    squintScore,
+    surpriseScore,
+    lipCompressionScore = 0,
+    noseSneerScore = 0,
+    tensionScore = 0,
+    smirkScore = 0,
+    browAsymmetryScore = 0,
+  } = scores;
+
+  let signal = 0.5;
+  switch (emotion) {
+    case 'amused':
+      signal = Math.min(1, smileScore * 0.65 + squintScore * 0.55);
+      break;
+    case 'happy':
+      signal = Math.min(1, smileScore * 1.15);
+      break;
+    case 'surprised':
+      signal = Math.min(1, surpriseScore * 0.75 + browLiftScore * 0.45);
+      break;
+    case 'disgusted':
+      signal = Math.min(1, noseSneerScore * 1.35);
+      break;
+    case 'angry':
+      signal = Math.min(1, browFurrowScore * 0.65 + Math.max(lipCompressionScore, tensionScore) * 0.6);
+      break;
+    case 'skeptical':
+      signal = Math.min(1, Math.max(browAsymmetryScore, smirkScore) * 1.25);
+      break;
+    case 'stressed':
+      signal = Math.min(1, lipCompressionScore * 0.7 + tensionScore * 0.6);
+      break;
+    case 'sad':
+      signal = Math.min(1, frownScore * 0.7 + browLiftScore * 0.55);
+      break;
+    case 'frowning':
+      signal = Math.min(1, frownScore * 0.8 + browFurrowScore * 0.45);
+      break;
+    case 'concerned':
+      signal = Math.min(1, Math.max(frownScore, browFurrowScore) * 1.1);
+      break;
+    case 'focused':
+      signal = Math.min(1, browFurrowScore * 0.65 + squintScore * 0.6);
+      break;
+    case 'neutral': {
+      const peakOther = Math.max(
+        smileScore,
+        frownScore,
+        surpriseScore,
+        noseSneerScore,
+        lipCompressionScore,
+        smirkScore,
+        browAsymmetryScore,
+      );
+      signal = clamp01(1 - peakOther * 1.6);
+      break;
+    }
+  }
+  return Math.round((0.45 + clamp01(signal) * 0.54) * 100) / 100;
+}
+
+/**
+ * Extracts ranked human-readable facial expressions and micro-expressions from
+ * MediaPipe ARKit blendshape scores and behavioral telemetry.
+ */
+export function extractActiveFacialExpressions(
+  scores: FacialExpressionScores,
+  options?: { blinkRatePerMin?: number; headYaw?: number },
+): string[] {
+  const {
+    smileScore,
+    frownScore,
+    browLiftScore,
+    browFurrowScore,
+    squintScore,
+    surpriseScore,
+    lipCompressionScore = 0,
+    gazeAversionScore = 0,
+    noseSneerScore = 0,
+    smirkScore = 0,
+    browAsymmetryScore = 0,
+    mouthPuckerScore = 0,
+    cheekPuffScore = 0,
+    jawOpenScore = 0,
+  } = scores;
+  const blinkRatePerMin = options?.blinkRatePerMin ?? 0;
+  const absYaw = Math.abs(options?.headYaw ?? 0);
+
+  const candidates: Array<{ label: string; strength: number }> = [];
+
+  if (smileScore >= 0.38 && squintScore >= 0.24 && smirkScore < 0.34) {
+    candidates.push({ label: 'Genuine Smile', strength: smileScore + squintScore * 0.4 });
+  } else if (smileScore >= 0.24 && smirkScore < 0.34) {
+    candidates.push({
+      label: squintScore < 0.14 ? 'Polite Smile' : 'Smile',
+      strength: smileScore,
+    });
+  }
+  if (smirkScore >= 0.28) {
+    candidates.push({ label: 'Asymmetric Smirk', strength: smirkScore + 0.12 });
+  }
+  if (browAsymmetryScore >= 0.28) {
+    candidates.push({ label: 'Raised Eyebrow', strength: browAsymmetryScore + 0.1 });
+  }
+  if (surpriseScore >= 0.32) {
+    candidates.push({ label: 'Wide Eyes', strength: surpriseScore + 0.08 });
+  }
+  if (jawOpenScore >= 0.38) {
+    candidates.push({ label: 'Jaw Drop', strength: jawOpenScore });
+  }
+  if (noseSneerScore >= 0.3) {
+    candidates.push({ label: 'Nose Wrinkle', strength: noseSneerScore + 0.1 });
+  }
+  if (lipCompressionScore >= 0.3) {
+    candidates.push({ label: 'Lip Press', strength: lipCompressionScore + 0.06 });
+  }
+  if (mouthPuckerScore >= 0.35) {
+    candidates.push({ label: 'Lip Pucker', strength: mouthPuckerScore });
+  }
+  if (cheekPuffScore >= 0.35) {
+    candidates.push({ label: 'Puffed Cheeks', strength: cheekPuffScore });
+  }
+  if (frownScore >= 0.26) {
+    candidates.push({ label: 'Frown', strength: frownScore });
+  }
+  if (browFurrowScore >= 0.28) {
+    candidates.push({ label: 'Brow Furrow', strength: browFurrowScore });
+  }
+  if (browLiftScore >= 0.3 && browAsymmetryScore < 0.28) {
+    candidates.push({ label: 'Brow Lift', strength: browLiftScore });
+  }
+  if (squintScore >= 0.3 && smileScore < 0.35) {
+    candidates.push({ label: 'Eye Squint', strength: squintScore });
+  }
+  if (gazeAversionScore >= 0.36 || absYaw >= 0.34) {
+    candidates.push({
+      label: 'Gaze Aversion',
+      strength: Math.max(gazeAversionScore, absYaw),
+    });
+  }
+  if (blinkRatePerMin >= 28) {
+    candidates.push({
+      label: 'Rapid Blinking',
+      strength: clamp01((blinkRatePerMin - 20) / 24),
+    });
+  }
+
+  candidates.sort((a, b) => b.strength - a.strength);
+  const top = candidates.slice(0, 4).map((item) => item.label);
+  if (top.length > 0) {
+    return top;
+  }
+  return gazeAversionScore >= 0.26 || absYaw >= 0.28 ? ['Looking Away'] : ['Eye Contact'];
+}
+
+export interface DeceptionCueOptions {
+  blinkRatePerMin?: number;
+  baselineBlinkRate?: number;
+  headYaw?: number;
+  headPitch?: number;
+  calibrated?: boolean;
+}
+
+/**
+ * Computes an experimental, on-device behavioral deception/stress micro-cue reading
+ * by combining multiple facial cues (gaze aversion, lip compression/roll, blink-rate spike,
+ * asymmetric smirk/duping delight, masked smile, micro-tension, and nose sneer).
+ *
+ * This is a local interactive behavioral-cue heuristic, not a scientific or clinical polygraph.
+ */
+export function evaluateDeceptionCues(
+  scores: FacialExpressionScores,
+  options?: DeceptionCueOptions,
+): DeceptionCueReading {
+  const {
+    smileScore,
+    squintScore,
+    lipCompressionScore = 0,
+    gazeAversionScore = 0,
+    asymmetryScore = 0,
+    noseSneerScore = 0,
+    tensionScore = 0,
+    smirkScore = 0,
+  } = scores;
+
+  const blinkRatePerMin = Math.max(0, Math.round(options?.blinkRatePerMin ?? 16));
+  const baselineBlinkRate = Math.max(8, Math.min(24, options?.baselineBlinkRate ?? 16));
+  const absYaw = Math.abs(options?.headYaw ?? 0);
+  const absPitch = Math.abs(options?.headPitch ?? 0);
+  const calibrated = options?.calibrated ?? true;
+
+  // Individual normalized cue strengths in [0, 1]
+  const gazeCue = clamp01(
+    Math.max(
+      (gazeAversionScore - 0.22) * 1.45,
+      (absYaw - 0.26) * 1.35,
+      (absPitch - 0.28) * 1.1,
+    ),
+  );
+  const lipCue = clamp01((lipCompressionScore - 0.2) * 1.5);
+  const blinkDelta = Math.max(0, blinkRatePerMin - Math.max(20, baselineBlinkRate + 6));
+  const blinkCue = clamp01(blinkDelta / 18);
+  const asymCue = clamp01(
+    Math.max((smirkScore - 0.22) * 1.45, (asymmetryScore - 0.26) * 1.25),
+  );
+  const forcedSmileCue =
+    smileScore >= 0.26 && squintScore < 0.1
+      ? clamp01((smileScore - 0.2) * 0.9 + lipCompressionScore * 0.5)
+      : 0;
+  const tensionCue = clamp01(Math.max((tensionScore - 0.24) * 1.35, forcedSmileCue));
+  const contemptCue = clamp01((noseSneerScore - 0.24) * 1.35);
+
+  const signalEntries: Array<{ label: string; strength: number }> = [];
+  if (gazeCue >= 0.28) {
+    signalEntries.push({ label: 'Gaze Aversion', strength: gazeCue });
+  }
+  if (lipCue >= 0.28) {
+    signalEntries.push({ label: 'Lip Press', strength: lipCue });
+  }
+  if (blinkCue >= 0.28) {
+    signalEntries.push({ label: 'Blink Spike', strength: blinkCue });
+  }
+  if (asymCue >= 0.28) {
+    signalEntries.push({
+      label: smirkScore >= 0.24 ? 'Asymmetric Smirk' : 'Facial Asymmetry',
+      strength: asymCue,
+    });
+  }
+  if (forcedSmileCue >= 0.3) {
+    signalEntries.push({ label: 'Masked Smile', strength: forcedSmileCue });
+  } else if (tensionCue >= 0.32) {
+    signalEntries.push({ label: 'Micro-Tension', strength: tensionCue });
+  }
+  if (contemptCue >= 0.32) {
+    signalEntries.push({ label: 'Nose Sneer', strength: contemptCue });
+  }
+
+  signalEntries.sort((a, b) => b.strength - a.strength);
+  const signals = signalEntries.slice(0, 4).map((entry) => entry.label);
+
+  const weighted =
+    gazeCue * 0.27 +
+    lipCue * 0.25 +
+    blinkCue * 0.2 +
+    asymCue * 0.22 +
+    tensionCue * 0.18 +
+    contemptCue * 0.14;
+
+  // Multi-cue synergy ensures isolated innocent movements stay calm while
+  // concurrent micro-cues push clearly into Guarded / Lie Cues.
+  const multiCueSynergy =
+    signals.length >= 3 ? 0.18 : signals.length === 2 ? 0.09 : 0;
+
+  // Genuine Duchenne smile with steady eye contact discounts residual noise
+  const genuineCalmDiscount =
+    smileScore >= 0.4 && squintScore >= 0.24 && gazeCue < 0.2 && lipCue < 0.2 ? 0.18 : 0;
+
+  const score = Math.round(clamp01(weighted + multiCueSynergy - genuineCalmDiscount) * 100);
+  let level: DeceptionCueLevel = 'low';
+  let label: DeceptionCueReading['label'] = 'Steady';
+  if (score >= 62) {
+    level = 'high';
+    label = 'Lie Cues';
+  } else if (score >= 34) {
+    level = 'elevated';
+    label = 'Guarded';
+  }
+
+  return {
+    score,
+    level,
+    label,
+    signals,
+    blinkRatePerMin,
+    calibrated,
+  };
 }
 
 const FACE_LANDMARKER_MODEL_URL =
@@ -312,7 +704,25 @@ export class MediaPipePresenceProvider implements IVisionPresenceProvider {
   private smoothBrowFurrow = 0;
   private smoothSquint = 0;
   private smoothSurprise = 0;
+  private smoothLipCompression = 0;
+  private smoothGazeAversion = 0;
+  private smoothAsymmetry = 0;
+  private smoothNoseSneer = 0;
+  private smoothTension = 0;
+  private smoothSmirk = 0;
+  private smoothBrowAsymmetry = 0;
+  private smoothMouthPucker = 0;
+  private smoothCheekPuff = 0;
+  private smoothJawOpen = 0;
+  private smoothDeceptionScore = 0;
   private smoothDebugBoxes: WebcamTrackingDebugBoxes | null = null;
+
+  // Rolling on-device blink-rate & behavioral baseline tracker
+  private isEyeClosed = false;
+  private lastBlinkRecordedMs = 0;
+  private blinkTimestamps: number[] = [];
+  private trackingStartedAtMs = 0;
+  private baselineBlinkRate = 16;
 
   public get isRunning(): boolean {
     return this._isRunning;
@@ -489,6 +899,12 @@ export class MediaPipePresenceProvider implements IVisionPresenceProvider {
       this.lastVideoTime = -1;
       this.consecutiveInferErrors = 0;
       this.lastDebugNote = null;
+      this.isEyeClosed = false;
+      this.lastBlinkRecordedMs = 0;
+      this.blinkTimestamps = [];
+      this.trackingStartedAtMs = performance.now();
+      this.baselineBlinkRate = 16;
+      this.smoothDeceptionScore = 0;
 
       onProgress?.({
         modelKey: 'vision',
@@ -598,7 +1014,21 @@ export class MediaPipePresenceProvider implements IVisionPresenceProvider {
               browFurrowScore: this.smoothBrowFurrow,
               squintScore: this.smoothSquint,
               surpriseScore: this.smoothSurprise,
+              lipCompressionScore: this.smoothLipCompression,
+              gazeAversionScore: this.smoothGazeAversion,
+              asymmetryScore: this.smoothAsymmetry,
+              noseSneerScore: this.smoothNoseSneer,
+              tensionScore: this.smoothTension,
+              smirkScore: this.smoothSmirk,
+              browAsymmetryScore: this.smoothBrowAsymmetry,
+              mouthPuckerScore: this.smoothMouthPucker,
+              cheekPuffScore: this.smoothCheekPuff,
+              jawOpenScore: this.smoothJawOpen,
+              blinkRatePerMin: 0,
+              emotionConfidence: 0,
+              activeExpressions: [],
               detectedEmotion: 'neutral',
+              deceptionCues: null,
               debugBoxes: null,
               debugNote: this.lastDebugNote,
               timestamp: monotonicTs,
@@ -646,6 +1076,18 @@ export class MediaPipePresenceProvider implements IVisionPresenceProvider {
       this.smoothBrowFurrow *= 0.85;
       this.smoothSquint *= 0.85;
       this.smoothSurprise *= 0.85;
+      this.smoothLipCompression *= 0.85;
+      this.smoothGazeAversion *= 0.85;
+      this.smoothAsymmetry *= 0.85;
+      this.smoothNoseSneer *= 0.85;
+      this.smoothTension *= 0.85;
+      this.smoothSmirk *= 0.85;
+      this.smoothBrowAsymmetry *= 0.85;
+      this.smoothMouthPucker *= 0.85;
+      this.smoothCheekPuff *= 0.85;
+      this.smoothJawOpen *= 0.85;
+      this.smoothDeceptionScore *= 0.82;
+      this.isEyeClosed = false;
       this.smoothDebugBoxes = null;
       return {
         faceDetected: false,
@@ -661,7 +1103,21 @@ export class MediaPipePresenceProvider implements IVisionPresenceProvider {
         browFurrowScore: this.smoothBrowFurrow,
         squintScore: this.smoothSquint,
         surpriseScore: this.smoothSurprise,
+        lipCompressionScore: this.smoothLipCompression,
+        gazeAversionScore: this.smoothGazeAversion,
+        asymmetryScore: this.smoothAsymmetry,
+        noseSneerScore: this.smoothNoseSneer,
+        tensionScore: this.smoothTension,
+        smirkScore: this.smoothSmirk,
+        browAsymmetryScore: this.smoothBrowAsymmetry,
+        mouthPuckerScore: this.smoothMouthPucker,
+        cheekPuffScore: this.smoothCheekPuff,
+        jawOpenScore: this.smoothJawOpen,
+        blinkRatePerMin: 0,
+        emotionConfidence: 0,
+        activeExpressions: [],
         detectedEmotion: 'neutral',
+        deceptionCues: null,
         debugBoxes: null,
         timestamp,
       };
@@ -719,15 +1175,111 @@ export class MediaPipePresenceProvider implements IVisionPresenceProvider {
     this.smoothBrowFurrow += (expr.browFurrowScore - this.smoothBrowFurrow) * exprAlpha;
     this.smoothSquint += (expr.squintScore - this.smoothSquint) * exprAlpha;
     this.smoothSurprise += (expr.surpriseScore - this.smoothSurprise) * exprAlpha;
+    this.smoothLipCompression +=
+      ((expr.lipCompressionScore ?? 0) - this.smoothLipCompression) * exprAlpha;
+    this.smoothGazeAversion +=
+      ((expr.gazeAversionScore ?? 0) - this.smoothGazeAversion) * 0.32;
+    this.smoothAsymmetry += ((expr.asymmetryScore ?? 0) - this.smoothAsymmetry) * exprAlpha;
+    this.smoothNoseSneer += ((expr.noseSneerScore ?? 0) - this.smoothNoseSneer) * exprAlpha;
+    this.smoothTension += ((expr.tensionScore ?? 0) - this.smoothTension) * exprAlpha;
+    this.smoothSmirk += ((expr.smirkScore ?? 0) - this.smoothSmirk) * exprAlpha;
+    this.smoothBrowAsymmetry +=
+      ((expr.browAsymmetryScore ?? 0) - this.smoothBrowAsymmetry) * exprAlpha;
+    this.smoothMouthPucker += ((expr.mouthPuckerScore ?? 0) - this.smoothMouthPucker) * exprAlpha;
+    this.smoothCheekPuff += ((expr.cheekPuffScore ?? 0) - this.smoothCheekPuff) * exprAlpha;
+    this.smoothJawOpen += ((expr.jawOpenScore ?? 0) - this.smoothJawOpen) * exprAlpha;
 
-    const detectedEmotion = classifyUserFacialEmotion({
+    // Rolling blink-rate detector with hysteresis (prevents double-counting frame jitter)
+    if (this.trackingStartedAtMs <= 0) {
+      this.trackingStartedAtMs = timestamp;
+    }
+    const rawBlink = expr.blinkScore ?? 0;
+    if (!this.isEyeClosed && rawBlink >= 0.48) {
+      this.isEyeClosed = true;
+    } else if (this.isEyeClosed && rawBlink <= 0.25) {
+      this.isEyeClosed = false;
+      if (timestamp - this.lastBlinkRecordedMs >= 140) {
+        this.lastBlinkRecordedMs = timestamp;
+        this.blinkTimestamps.push(timestamp);
+      }
+    }
+    const blinkWindowCutoff = timestamp - 20_000;
+    while (this.blinkTimestamps.length > 0 && this.blinkTimestamps[0] < blinkWindowCutoff) {
+      this.blinkTimestamps.shift();
+    }
+    const elapsedSec = Math.max(0.001, (timestamp - this.trackingStartedAtMs) / 1000);
+    const calibrated = elapsedSec >= 6;
+    const effectiveWindowSec = Math.min(20, Math.max(6, elapsedSec));
+    const blinkRatePerMin = Math.min(
+      65,
+      Math.round((this.blinkTimestamps.length / effectiveWindowSec) * 60),
+    );
+
+    const smoothedScores: FacialExpressionScores = {
       smileScore: this.smoothSmile,
       frownScore: this.smoothFrown,
       browLiftScore: this.smoothBrowLift,
       browFurrowScore: this.smoothBrowFurrow,
       squintScore: this.smoothSquint,
       surpriseScore: this.smoothSurprise,
+      lipCompressionScore: this.smoothLipCompression,
+      gazeAversionScore: this.smoothGazeAversion,
+      asymmetryScore: this.smoothAsymmetry,
+      noseSneerScore: this.smoothNoseSneer,
+      tensionScore: this.smoothTension,
+      blinkScore: rawBlink,
+      smirkScore: this.smoothSmirk,
+      browAsymmetryScore: this.smoothBrowAsymmetry,
+      mouthPuckerScore: this.smoothMouthPucker,
+      cheekPuffScore: this.smoothCheekPuff,
+      jawOpenScore: this.smoothJawOpen,
+    };
+
+    const detectedEmotion = classifyUserFacialEmotion(smoothedScores);
+    const emotionConfidence = estimateEmotionConfidence(detectedEmotion, smoothedScores);
+    const activeExpressions = extractActiveFacialExpressions(smoothedScores, {
+      blinkRatePerMin,
+      headYaw: this.smoothYaw,
     });
+
+    const rawDeception = evaluateDeceptionCues(smoothedScores, {
+      blinkRatePerMin,
+      baselineBlinkRate: this.baselineBlinkRate,
+      headYaw: this.smoothYaw,
+      headPitch: this.smoothPitch,
+      calibrated,
+    });
+    // Smooth deception score: rises briskly on multi-cue bursts, decays gently so cues stay legible
+    const deceptionAlpha = rawDeception.score > this.smoothDeceptionScore ? 0.3 : 0.14;
+    this.smoothDeceptionScore +=
+      (rawDeception.score - this.smoothDeceptionScore) * deceptionAlpha;
+    const smoothedDeceptionInt = Math.round(
+      Math.max(0, Math.min(100, this.smoothDeceptionScore)),
+    );
+    const smoothedLevel: DeceptionCueLevel =
+      smoothedDeceptionInt >= 62
+        ? 'high'
+        : smoothedDeceptionInt >= 34
+          ? 'elevated'
+          : 'low';
+    const smoothedLabel: DeceptionCueReading['label'] =
+      smoothedLevel === 'high'
+        ? 'Lie Cues'
+        : smoothedLevel === 'elevated'
+          ? 'Guarded'
+          : 'Steady';
+
+    // Gently adapt calm resting blink baseline when user is steady
+    if (calibrated && smoothedLevel === 'low' && blinkRatePerMin >= 8 && blinkRatePerMin <= 24) {
+      this.baselineBlinkRate += (blinkRatePerMin - this.baselineBlinkRate) * 0.015;
+    }
+
+    const deceptionCues: DeceptionCueReading = {
+      ...rawDeception,
+      score: smoothedDeceptionInt,
+      level: smoothedLevel,
+      label: smoothedLabel,
+    };
 
     const rawBoxes = extractTrackingDebugBoxes(landmarks);
     if (rawBoxes) {
@@ -759,7 +1311,21 @@ export class MediaPipePresenceProvider implements IVisionPresenceProvider {
       browFurrowScore: this.smoothBrowFurrow,
       squintScore: this.smoothSquint,
       surpriseScore: this.smoothSurprise,
+      lipCompressionScore: this.smoothLipCompression,
+      gazeAversionScore: this.smoothGazeAversion,
+      asymmetryScore: this.smoothAsymmetry,
+      noseSneerScore: this.smoothNoseSneer,
+      tensionScore: this.smoothTension,
+      smirkScore: this.smoothSmirk,
+      browAsymmetryScore: this.smoothBrowAsymmetry,
+      mouthPuckerScore: this.smoothMouthPucker,
+      cheekPuffScore: this.smoothCheekPuff,
+      jawOpenScore: this.smoothJawOpen,
+      blinkRatePerMin,
+      emotionConfidence,
+      activeExpressions,
       detectedEmotion,
+      deceptionCues,
       debugBoxes: this.smoothDebugBoxes,
       timestamp,
     };
@@ -784,6 +1350,11 @@ export class MediaPipePresenceProvider implements IVisionPresenceProvider {
     }
     this.smoothDebugBoxes = null;
     this.lastVideoTime = -1;
+    this.isEyeClosed = false;
+    this.lastBlinkRecordedMs = 0;
+    this.blinkTimestamps = [];
+    this.trackingStartedAtMs = 0;
+    this.smoothDeceptionScore = 0;
   }
 
   public async dispose(): Promise<void> {

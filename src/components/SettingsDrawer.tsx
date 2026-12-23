@@ -1467,7 +1467,13 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
               <span>Camera & Eye Tracking</span>
             </span>
             <span className="settings-section-toggle-meta">
-              {settings.webcamDebugOverlay ? 'Debug On' : 'Debug Off'}
+              {settings.webcamLieDetectionEnabled
+                ? 'Emotion + Lie Cues'
+                : settings.webcamEmotionTrackingEnabled
+                  ? 'Emotion On'
+                  : settings.webcamDebugOverlay
+                    ? 'Debug On'
+                    : 'Eye Tracking'}
               {' · '}
               {expandedSections.camera ? 'Hide' : 'Show'}
             </span>
@@ -1476,6 +1482,35 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
           {expandedSections.camera && (
             <div id="settings-camera-section-body" className="settings-section-body">
               <label className="toggle-row">
+                <span>Emotion & Expression Tracking</span>
+                <input
+                  id="set-webcam-emotion"
+                  type="checkbox"
+                  checked={settings.webcamEmotionTrackingEnabled}
+                  onChange={(e) => update({ webcamEmotionTrackingEnabled: e.target.checked })}
+                />
+              </label>
+              <div style={{ fontSize: '11px', color: 'var(--text-muted)', lineHeight: 1.4 }}>
+                Tracks live facial emotions (happy, amused, surprised, skeptical, stressed, angry,
+                disgusted, sad, focused) and micro-expressions locally on your device.
+              </div>
+
+              <label className="toggle-row" style={{ marginTop: '6px' }}>
+                <span>Lie / Deception Cue Detection (Beta)</span>
+                <input
+                  id="set-webcam-lie-detection"
+                  type="checkbox"
+                  checked={settings.webcamLieDetectionEnabled}
+                  onChange={(e) => update({ webcamLieDetectionEnabled: e.target.checked })}
+                />
+              </label>
+              <div style={{ fontSize: '11px', color: 'var(--text-muted)', lineHeight: 1.4 }}>
+                Analyzes gaze aversion, blink-rate spikes, lip compression, asymmetric smirks, and
+                micro-tension locally on-device. Interactive heuristic cue meter only, not a
+                scientific polygraph.
+              </div>
+
+              <label className="toggle-row" style={{ marginTop: '6px' }}>
                 <span>Camera Debug Mode (Eye & Head Boxes)</span>
                 <input
                   id="set-webcam-debug"
@@ -1485,8 +1520,8 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
                 />
               </label>
               <div style={{ fontSize: '11px', color: 'var(--text-muted)', lineHeight: 1.4 }}>
-                Shows small green tracking boxes around your eyes and a brown box around your head
-                in the camera widget. Disable to hide tracking boxes.
+                Shows small green tracking boxes around your eyes, a brown box around your head,
+                and live blink rate in the camera widget. Disable to hide tracking boxes.
               </div>
             </div>
           )}
