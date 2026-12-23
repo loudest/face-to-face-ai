@@ -82,7 +82,7 @@ export const CallControlBar: React.FC<CallControlBarProps> = ({
               !callActive && startCallDisabled
                 ? 'This browser/device does not support required WebLLM (WebGPU) and WebGL features'
                 : isLoadingModels
-                  ? 'Preparing local AI pipeline...'
+                  ? 'Preparing Local AI...'
                   : callActive
                     ? 'End call and unload all local pipeline models'
                     : 'Load or reload local pipeline models and start call'

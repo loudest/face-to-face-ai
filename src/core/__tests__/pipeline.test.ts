@@ -2576,7 +2576,7 @@ describe('ZonosWebGPUTTSProvider (100% In-Browser WebGPU)', () => {
         includeVadStep: true,
       }),
     );
-    expect(overlayHtml).toContain('Local AI Pipeline (LLM, Speech &amp; TTS)');
+    expect(overlayHtml).toContain('Local AI (LLM, Speech &amp; TTS)');
     expect(overlayHtml.match(/pipeline-prep-step-main/g)?.length).toBe(1);
     expect(overlayHtml).not.toContain('pipeline-prep-step-num');
     expect(overlayHtml).not.toContain('Step 1 of 4');

@@ -37,7 +37,7 @@ function stateToLabel(state: ConversationState): string {
     case 'UNINITIALIZED':
       return 'Models Unloaded';
     case 'LOADING_MODELS':
-      return 'Preparing AI Pipeline';
+      return 'Preparing Local AI';
     case 'IDLE':
       return 'Ready';
     case 'LISTENING':

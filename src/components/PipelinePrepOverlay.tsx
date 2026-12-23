@@ -159,7 +159,7 @@ export const PipelinePrepOverlay: React.FC<PipelinePrepOverlayProps> = ({
       className="pipeline-prep-overlay"
       role="status"
       aria-live="polite"
-      aria-label="Preparing AI Pipeline"
+      aria-label="Preparing Local AI"
     >
       <div className="pipeline-prep-card">
         <div className="pipeline-prep-header">
@@ -211,12 +211,12 @@ export const PipelinePrepOverlay: React.FC<PipelinePrepOverlayProps> = ({
               <span className="pipeline-prep-eyebrow-dot" />
               <span>Connecting with {persona.name}</span>
             </div>
-            <h2 className="pipeline-prep-title">Preparing AI Pipeline</h2>
+            <h2 className="pipeline-prep-title">Preparing Local AI</h2>
             {(() => {
               const statusText = summary.stages.some((s) => s.status === 'error')
-                ? summary.activeStage?.message || 'Failed to prepare local AI pipeline'
+                ? summary.activeStage?.message || 'Failed to prepare Local AI'
                 : summary.overallPercent >= 100
-                  ? 'Pipeline ready, bringing studio into focus...'
+                  ? 'Local AI ready, bringing studio into focus...'
                   : 'Loading WebLLM, Speech Recognition & TTS...';
               return (
                 <p className="pipeline-prep-status-line" title={statusText}>
@@ -233,7 +233,7 @@ export const PipelinePrepOverlay: React.FC<PipelinePrepOverlayProps> = ({
           aria-valuenow={summary.overallPercent}
           aria-valuemin={0}
           aria-valuemax={100}
-          aria-label="Overall AI pipeline preparation progress"
+          aria-label="Overall Local AI preparation progress"
         >
           <div
             className="pipeline-prep-master-fill"
@@ -269,7 +269,7 @@ export const PipelinePrepOverlay: React.FC<PipelinePrepOverlayProps> = ({
                   <div className="pipeline-prep-step-copy">
                     <div className="pipeline-prep-step-label-row">
                       <span className="pipeline-prep-step-name">
-                        Local AI Pipeline (LLM, Speech &amp; TTS)
+                        Local AI (LLM, Speech &amp; TTS)
                       </span>
                       {active?.deviceLabel && (
                         <span className="pipeline-prep-device-tag">{active.deviceLabel}</span>

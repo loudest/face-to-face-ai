@@ -93,7 +93,7 @@ export const AvatarSelectorScreen: React.FC<AvatarSelectorScreenProps> = ({
       <footer className="avatar-lobby-footer">
         <div className="privacy-footnote" title="Zero audio, video, or text leaves your device">
           <ShieldCheck size={11} />
-          <span>Private browser-local AI pipeline (zero external cloud APIs)</span>
+          <span>Private Local AI (zero external cloud APIs)</span>
         </div>
       </footer>
     </section>

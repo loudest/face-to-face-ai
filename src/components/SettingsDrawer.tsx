@@ -459,7 +459,7 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
       <div className="drawer-body">
         {/* Local AI Pipeline Status & Bootstrap Control */}
         <section className="settings-section">
-          <h4>Local AI Pipeline</h4>
+          <h4>Local AI</h4>
           <div className="model-progress-list">
             {ORDERED_PIPELINE_KEYS.map((key, idx) => {
               const item = getDisplayCardMeta(key);
