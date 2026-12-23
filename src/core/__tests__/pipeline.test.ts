@@ -105,7 +105,10 @@ import {
   ZonosWebGPUTTSProvider,
   type Zonos3WebClientLike,
 } from '../../providers/tts/ZonosWebGPUTTSProvider';
-import { computePipelinePrepSummary } from '../../components/PipelinePrepOverlay';
+import {
+  PipelinePrepOverlay,
+  computePipelinePrepSummary,
+} from '../../components/PipelinePrepOverlay';
 import {
   DEFAULT_SETTINGS,
   LLM_MODELS,
@@ -2563,6 +2566,20 @@ describe('ZonosWebGPUTTSProvider (100% In-Browser WebGPU)', () => {
     const sNoVad = computePipelinePrepSummary(midVad, false);
     expect(sNoVad.stages.map((s) => s.key)).toEqual(['llm', 'stt', 'tts']);
     expect(sNoVad.overallPercent).toBe(100);
+
+    // UI overlay collapses LLM, STT, TTS, and VAD into a single unified loading row
+    const overlayHtml = renderToStaticMarkup(
+      React.createElement(PipelinePrepOverlay, {
+        visible: true,
+        persona: PERSONA_PRESETS[1],
+        modelProgress: base,
+        includeVadStep: true,
+      }),
+    );
+    expect(overlayHtml).toContain('Local AI Pipeline (LLM, Speech &amp; TTS)');
+    expect(overlayHtml.match(/pipeline-prep-step-main/g)?.length).toBe(1);
+    expect(overlayHtml).not.toContain('pipeline-prep-step-num');
+    expect(overlayHtml).not.toContain('Step 1 of 4');
   });
 });
 

@@ -212,9 +212,18 @@ export const PipelinePrepOverlay: React.FC<PipelinePrepOverlayProps> = ({
               <span>Connecting with {persona.name}</span>
             </div>
             <h2 className="pipeline-prep-title">Preparing AI Pipeline</h2>
-            <p className="pipeline-prep-status-line" title={summary.statusHeadline}>
-              {summary.statusHeadline}
-            </p>
+            {(() => {
+              const statusText = summary.stages.some((s) => s.status === 'error')
+                ? summary.activeStage?.message || 'Failed to prepare local AI pipeline'
+                : summary.overallPercent >= 100
+                  ? 'Pipeline ready, bringing studio into focus...'
+                  : 'Loading WebLLM, Speech Recognition & TTS...';
+              return (
+                <p className="pipeline-prep-status-line" title={statusText}>
+                  {statusText}
+                </p>
+              );
+            })()}
           </div>
         </div>
 
@@ -233,67 +242,58 @@ export const PipelinePrepOverlay: React.FC<PipelinePrepOverlayProps> = ({
         </div>
 
         <div className="pipeline-prep-steps">
-          {summary.stages.map((stage) => {
-            const isDone = DONE_STATUSES.has(stage.status);
-            const isActive = ACTIVE_STATUSES.has(stage.status);
-            const isError = stage.status === 'error';
-            const pct = Math.round(stage.progress * 100);
+          {(() => {
+            const active = summary.activeStage;
+            const hasError = summary.stages.some((s) => s.status === 'error');
+            const isDone = !hasError && summary.overallPercent >= 100;
+            const isActive = !hasError && !isDone;
+            const activeMessage = active?.message?.trim() || 'Preparing local neural models...';
 
             return (
               <div
-                key={stage.key}
                 className={`pipeline-prep-step ${
-                  isDone ? 'is-done' : isActive ? 'is-active' : isError ? 'is-error' : 'is-queued'
+                  isDone ? 'is-done' : hasError ? 'is-error' : 'is-active'
                 }`}
               >
                 <div className="pipeline-prep-step-main">
                   <span className="pipeline-prep-step-icon" aria-hidden="true">
                     {isDone ? (
                       <Check size={12} strokeWidth={2.6} />
-                    ) : isActive ? (
-                      <Loader2 size={12} className="pipeline-prep-spin" />
-                    ) : isError ? (
+                    ) : hasError ? (
                       <AlertCircle size={12} />
                     ) : (
-                      <span className="pipeline-prep-step-dot" />
+                      <Loader2 size={12} className="pipeline-prep-spin" />
                     )}
                   </span>
 
                   <div className="pipeline-prep-step-copy">
                     <div className="pipeline-prep-step-label-row">
-                      <span className="pipeline-prep-step-num">{stage.stepNumber}</span>
-                      <span className="pipeline-prep-step-name">{stage.label}</span>
-                      <span className="pipeline-prep-device-tag">{stage.deviceLabel}</span>
+                      <span className="pipeline-prep-step-name">
+                        Local AI Pipeline (LLM, Speech &amp; TTS)
+                      </span>
+                      {active?.deviceLabel && (
+                        <span className="pipeline-prep-device-tag">{active.deviceLabel}</span>
+                      )}
                     </div>
-                    {isActive && stage.message && (
-                      <div className="pipeline-prep-step-detail" title={stage.message}>
-                        {stage.message}
+                    {isActive && (
+                      <div className="pipeline-prep-step-detail" title={activeMessage}>
+                        {activeMessage}
+                      </div>
+                    )}
+                    {hasError && active?.message && (
+                      <div className="pipeline-prep-step-detail" title={active.message}>
+                        {active.message}
                       </div>
                     )}
                   </div>
 
                   <span className="pipeline-prep-step-state">
-                    {isDone
-                      ? 'Ready'
-                      : isActive
-                        ? `${pct}%`
-                        : isError
-                          ? 'Error'
-                          : 'Queued'}
+                    {isDone ? 'Ready' : hasError ? 'Error' : `${summary.overallPercent}%`}
                   </span>
                 </div>
-
-                {isActive && (
-                  <div className="pipeline-prep-step-bar">
-                    <div
-                      className="pipeline-prep-step-bar-fill"
-                      style={{ width: `${Math.max(8, pct)}%` }}
-                    />
-                  </div>
-                )}
               </div>
             );
-          })}
+          })()}
         </div>
       </div>
     </div>
