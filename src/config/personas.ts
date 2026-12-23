@@ -376,6 +376,7 @@ export const DEFAULT_SETTINGS: PipelineSettings = {
     kiara: getDefaultZonosVoiceDesignForPersona('kiara'),
   },
   studioAudioMastering: true,
+  iosAudioOutputRoute: 'speaker',
   inputMode: 'vad',
   vadPositiveThreshold: 0.65,
   vadRedemptionMs: 550,

@@ -3,7 +3,11 @@ import type {
   TTSInitConfig,
   TTSSynthesizeOptions,
 } from '../../core/interfaces';
-import type { AudioPlaybackFrame, SynthesizedAudioChunk } from '../../core/types';
+import type {
+  AudioPlaybackFrame,
+  IosAudioOutputRoute,
+  SynthesizedAudioChunk,
+} from '../../core/types';
 import {
   buildVisemeCuesFromText,
   sampleVisemesAtTime,
@@ -61,8 +65,20 @@ const PERSONA_VOICE_PREFERENCES: Record<
 };
 
 /**
+ * Maps the user's preferred iOS hardware audio output route to the corresponding
+ * iOS WebKit navigator.audioSession.type category:
+ * - 'speaker'  -> 'playback' (bottom loudspeaker / full-bandwidth A2DP)
+ * - 'earpiece' -> 'play-and-record' (top phone earpiece receiver when no headset is connected)
+ */
+export function getPlaybackAudioSessionTypeForIosRoute(
+  route?: IosAudioOutputRoute,
+): 'playback' | 'play-and-record' {
+  return route === 'earpiece' ? 'play-and-record' : 'playback';
+}
+
+/**
  * Sets navigator.audioSession.type on iOS 17+ WebKit (Safari & Chrome CriOS) so media
- * playback routes cleanly to the speaker and plays reliably even when Silent Mode is on.
+ * playback routes cleanly to the selected hardware output (speakerphone or earpiece).
  */
 export function setBrowserAudioSessionType(
   type: 'playback' | 'play-and-record' | 'auto',
@@ -308,7 +324,8 @@ export class WebSpeechTTSProvider implements ITTSProvider {
       return;
     }
 
-    setBrowserAudioSessionType('playback');
+    const targetSession = getPlaybackAudioSessionTypeForIosRoute(options.audioOutputRoute);
+    setBrowserAudioSessionType(targetSession);
 
     let emittedStart = false;
     try {
@@ -350,9 +367,11 @@ export class WebSpeechTTSProvider implements ITTSProvider {
         }
       }
     } finally {
-      // Restore auto audioSession so subsequent speech capture never hits
-      // "AudioSession category is not compatible with audio capture."
-      setBrowserAudioSessionType('auto');
+      // Restore auto audioSession in speaker mode (so subsequent capture works), or keep
+      // play-and-record active when the user explicitly selected earpiece mode.
+      setBrowserAudioSessionType(
+        options.audioOutputRoute === 'earpiece' ? 'play-and-record' : 'auto',
+      );
       callbacks.onVisemeFrame({
         isPlaying: false,
         turnId: null,

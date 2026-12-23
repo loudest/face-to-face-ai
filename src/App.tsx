@@ -455,6 +455,8 @@ function loadPersistedSettings(): PipelineSettings {
           kiara: getDefaultZonosVoiceDesignForPersona('kiara'),
         },
         studioAudioMastering: DEFAULT_SETTINGS.studioAudioMastering,
+        iosAudioOutputRoute:
+          parsed.iosAudioOutputRoute === 'earpiece' ? 'earpiece' : 'speaker',
         inputMode: normalizeRestrictedHostInputMode(parsed.inputMode),
         bargeInEnabled: restrictedPatch.bargeInEnabled,
         webcamPresenceEnabled: false,
@@ -512,6 +514,8 @@ function loadPersistedSettings(): PipelineSettings {
       mlxAudioVoice,
       mlxAudioInstruct,
       zonosDesignByPersona,
+      iosAudioOutputRoute:
+        parsed.iosAudioOutputRoute === 'earpiece' ? 'earpiece' : 'speaker',
       inputMode: normalizeVoiceInputModeForPlatform(
         needsIosWebSpeechNoVadMigration
           ? baseDefaults.inputMode
@@ -875,7 +879,16 @@ export const App: React.FC = () => {
   }, [snapshot.isMuted]);
 
   const vadDisabledOnDevice = isSileroVadDisabled();
+  const isIosDevice = useMemo(() => isIOSDevice(), []);
   const hostFlags = useMemo(() => getHostFeatureFlags(), []);
+
+  const handleToggleAudioOutputRoute = useCallback(() => {
+    const nextRoute: PipelineSettings['iosAudioOutputRoute'] =
+      (settings.iosAudioOutputRoute ?? 'speaker') === 'speaker' ? 'earpiece' : 'speaker';
+    orchestratorRef.current?.unlockAudio();
+    setSettings((prev) => ({ ...prev, iosAudioOutputRoute: nextRoute }));
+    void orchestratorRef.current?.setIosAudioOutputRoute(nextRoute);
+  }, [settings.iosAudioOutputRoute]);
 
   const mobileCompatibility = useMemo(
     () =>
@@ -1049,6 +1062,8 @@ export const App: React.FC = () => {
             vadDisabledOnDevice={vadDisabledOnDevice}
             webSpeechCaptureActive={vadDisabledOnDevice || settings.sttEngine === 'webspeech'}
             startCallDisabled={mobileUnsupported}
+            showAudioOutputToggle={isIosDevice}
+            audioOutputRoute={settings.iosAudioOutputRoute ?? 'speaker'}
             pttPressed={pttPressed}
             webcamEnabled={settings.webcamPresenceEnabled}
             settingsOpen={settingsOpen}
@@ -1057,6 +1072,7 @@ export const App: React.FC = () => {
             onToggleCall={handleToggleCall}
             onToggleMute={handleToggleMute}
             onToggleInputMode={handleToggleInputMode}
+            onToggleAudioOutputRoute={handleToggleAudioOutputRoute}
             onPttDown={() => {
               orchestratorRef.current?.unlockAudio();
               setPttPressed(true);

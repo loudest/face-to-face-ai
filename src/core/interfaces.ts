@@ -6,6 +6,7 @@ import type {
   CustomGemma4ModelConfig,
   EmotionState,
   GestureType,
+  IosAudioOutputRoute,
   KokoroDtypeOption,
   LLMModelId,
   ModelLoadProgress,
@@ -158,6 +159,7 @@ export interface TTSSynthesizeOptions {
   personaId?: string;
   speed?: number;
   emotion?: EmotionState;
+  audioOutputRoute?: IosAudioOutputRoute;
   signal: AbortSignal;
   /** Optional streaming callback invoked as incremental PCM slices arrive for low TTFA. */
   onAudioChunk?: (chunk: SynthesizedAudioChunk) => void;

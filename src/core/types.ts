@@ -251,6 +251,7 @@ export type TTSEngineType = 'zonos-webgpu' | 'webspeech';
 export type KokoroDtypeOption = 'auto' | 'fp32' | 'fp16' | 'q8';
 export type ComputeDevice = 'wasm' | 'webgpu';
 export type VoiceInputMode = 'vad' | 'ptt' | 'webspeech-live' | 'text';
+export type IosAudioOutputRoute = 'speaker' | 'earpiece';
 
 export type ZonosVoiceMode = 'shape' | 'keep';
 export type ZonosMoodPresetId = 'angry' | 'happy' | 'scared' | 'confused' | 'calm' | 'sad';
@@ -313,6 +314,8 @@ export interface PipelineSettings {
   /** Per-persona ZONOS3-Mini voice shaping & mechanistic steering settings. */
   zonosDesignByPersona: Record<string, ZonosVoiceDesign>;
   studioAudioMastering: boolean;
+  /** Preferred iOS hardware audio output route: loudspeaker ('speaker') or phone receiver ('earpiece'). */
+  iosAudioOutputRoute?: IosAudioOutputRoute;
   inputMode: VoiceInputMode;
   vadPositiveThreshold: number;
   vadRedemptionMs: number;

@@ -1,4 +1,9 @@
-import type { AudioPlaybackFrame, OculusViseme, SynthesizedAudioChunk } from '../core/types';
+import type {
+  AudioPlaybackFrame,
+  IosAudioOutputRoute,
+  OculusViseme,
+  SynthesizedAudioChunk,
+} from '../core/types';
 import {
   extractAcousticLipEnvelope,
   sampleAcousticLipEnvelope,
@@ -70,6 +75,7 @@ export class GaplessAudioPlayer {
   private masterGain: GainNode | null = null;
   private turnGain: GainNode | null = null;
   private studioMasteringEnabled = true;
+  private audioOutputRoute: IosAudioOutputRoute = 'speaker';
 
   private scheduled: ScheduledChunkEntry[] = [];
   private pendingChunks: SynthesizedAudioChunk[] = [];
@@ -138,6 +144,15 @@ export class GaplessAudioPlayer {
     }
   }
 
+  public setAudioOutputRoute(route: IosAudioOutputRoute): void {
+    this.audioOutputRoute = route;
+    const targetGain = route === 'earpiece' ? 0.85 : 1.0;
+    if (this.audioCtx && this.masterGain) {
+      const now = this.audioCtx.currentTime;
+      this.masterGain.gain.setTargetAtTime(targetGain, now, 0.025);
+    }
+  }
+
   public ensureContext(autoResume = true): AudioContext | null {
     if (typeof window === 'undefined') {
       return null;
@@ -160,9 +175,9 @@ export class GaplessAudioPlayer {
       this.analyser.smoothingTimeConstant = 0.55;
       this.inputBus.connect(this.analyser);
 
-      // Output master gain
+      // Output master gain (slightly attenuated in earpiece mode for comfortable ear-level listening)
       this.masterGain = ctx.createGain();
-      this.masterGain.gain.value = 1.0;
+      this.masterGain.gain.value = this.audioOutputRoute === 'earpiece' ? 0.85 : 1.0;
       this.masterGain.connect(ctx.destination);
 
       // Dry bypass path

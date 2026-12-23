@@ -10,6 +10,7 @@ import type {
   ConversationState,
   EmotionState,
   GestureType,
+  IosAudioOutputRoute,
   ModelKey,
   ModelLoadProgress,
   PersonaPreset,
@@ -85,6 +86,7 @@ import {
 } from '../providers/tts/ZonosWebGPUTTSProvider';
 import {
   WebSpeechTTSProvider,
+  getPlaybackAudioSessionTypeForIosRoute,
   setBrowserAudioSessionType,
 } from '../providers/tts/WebSpeechTTSProvider';
 
@@ -597,7 +599,7 @@ export class ConversationOrchestrator {
           ) {
             this.scheduleWebSpeechLiveRearm(turnId);
           } else if (isIOSDevice()) {
-            setBrowserAudioSessionType('auto');
+            setBrowserAudioSessionType(this.getPreferredIosIdleSessionType());
           }
         } else {
           if (isIOSDevice()) {
@@ -612,6 +614,7 @@ export class ConversationOrchestrator {
       },
     });
     this.audioPlayer.setStudioMastering(this.settings.studioAudioMastering);
+    this.audioPlayer.setAudioOutputRoute(this.settings.iosAudioOutputRoute ?? 'speaker');
   }
 
   public attachAvatar(avatar: IAvatarController | null): void {
@@ -1215,6 +1218,35 @@ export class ConversationOrchestrator {
    * BEFORE Web Audio (ZONOS3-Mini) starts outputting audio. Runs concurrently during THINKING
    * so the Bluetooth/CoreAudio route switch adds zero user-perceived latency.
    */
+  private getPreferredIosPlaybackSessionType(): 'playback' | 'play-and-record' {
+    return getPlaybackAudioSessionTypeForIosRoute(this.settings.iosAudioOutputRoute);
+  }
+
+  private getPreferredIosIdleSessionType(): 'auto' | 'play-and-record' {
+    return this.settings.iosAudioOutputRoute === 'earpiece' ? 'play-and-record' : 'auto';
+  }
+
+  /**
+   * Switches iOS hardware audio output between loudspeaker ('speaker') and phone receiver
+   * ('earpiece') immediately during or before a call.
+   */
+  public async setIosAudioOutputRoute(route: IosAudioOutputRoute): Promise<void> {
+    this.settings.iosAudioOutputRoute = route;
+    this.audioPlayer.setAudioOutputRoute(route);
+    if (isIOSDevice()) {
+      const targetSession = getPlaybackAudioSessionTypeForIosRoute(route);
+      await this.audioPlayer.suspendForAudioRouteSwitch();
+      if (targetSession === 'playback') {
+        // Software kick clears sticky iOS play-and-record routing before engaging loudspeaker
+        setBrowserAudioSessionType('auto');
+      }
+      setBrowserAudioSessionType(targetSession);
+      await new Promise<void>((resolve) => globalThis.setTimeout(resolve, 80));
+      await this.audioPlayer.resumeIfNeeded();
+    }
+    this.emit();
+  }
+
   private async preparePlaybackAudioRoute(
     turnId: number,
     signal?: AbortSignal,
@@ -1244,15 +1276,16 @@ export class ConversationOrchestrator {
 
     const hadActiveCapture = this.captureAudioSessionActive;
     this.captureAudioSessionActive = false;
+    const targetSession = this.getPreferredIosPlaybackSessionType();
 
-    if (hadActiveCapture) {
+    if (hadActiveCapture && targetSession === 'playback') {
       await this.audioPlayer.suspendForAudioRouteSwitch();
       if (turnId !== this.activeTurnId || signal?.aborted) return;
     }
 
-    setBrowserAudioSessionType('playback');
+    setBrowserAudioSessionType(targetSession);
 
-    if (hadActiveCapture) {
+    if (hadActiveCapture && targetSession === 'playback') {
       // Allow iOS CoreAudio / Bluetooth to release HFP SCO / VoiceProcessingIO and re-engage A2DP.
       await new Promise<void>((resolve) => globalThis.setTimeout(resolve, 260));
       if (turnId !== this.activeTurnId || signal?.aborted) return;
@@ -1268,15 +1301,16 @@ export class ConversationOrchestrator {
    */
   private async pauseMicForDirectSpeech(turnId: number): Promise<boolean> {
     if (this.tts.kind !== 'webspeech') return false;
+    const targetSession = this.getPreferredIosPlaybackSessionType();
     if (this.usesWebSpeechCaptureMode()) {
       if (this.callActive && this.settings.inputMode === 'webspeech-live') {
         this.micSuspendOwnerTurnId = turnId;
         this.stt.stopLiveRecognition?.();
-        setBrowserAudioSessionType('playback');
+        setBrowserAudioSessionType(targetSession);
         await new Promise((resolve) => setTimeout(resolve, 220));
         return true;
       }
-      setBrowserAudioSessionType('playback');
+      setBrowserAudioSessionType(targetSession);
       return false;
     }
     const needsHandoff =
@@ -1284,18 +1318,18 @@ export class ConversationOrchestrator {
       this.callActive &&
       typeof this.vad.suspendMicrophoneForSpeech === 'function';
     if (!needsHandoff) {
-      setBrowserAudioSessionType('playback');
+      setBrowserAudioSessionType(targetSession);
       return false;
     }
     this.micSuspendOwnerTurnId = turnId;
     try {
       await this.vad.suspendMicrophoneForSpeech!();
-      setBrowserAudioSessionType('playback');
+      setBrowserAudioSessionType(targetSession);
       // Give iOS AVAudioSession a brief window to finish tearing down PlayAndRecord
       await new Promise((resolve) => setTimeout(resolve, 260));
       return true;
     } catch {
-      setBrowserAudioSessionType('playback');
+      setBrowserAudioSessionType(targetSession);
       return false;
     }
   }
@@ -1303,7 +1337,7 @@ export class ConversationOrchestrator {
   private async restoreMicAfterDirectSpeech(wasSuspended: boolean, turnId: number): Promise<void> {
     if (!wasSuspended) {
       if (this.callActive) {
-        setBrowserAudioSessionType('auto');
+        setBrowserAudioSessionType(this.getPreferredIosIdleSessionType());
       }
       return;
     }
@@ -1717,7 +1751,11 @@ export class ConversationOrchestrator {
           this.stt.stopPushToTalkRecognition?.();
           this.captureAudioSessionActive = false;
           if (isIOSDevice()) {
-            setBrowserAudioSessionType(willSpeakGreeting ? 'playback' : 'auto');
+            setBrowserAudioSessionType(
+              willSpeakGreeting
+                ? this.getPreferredIosPlaybackSessionType()
+                : this.getPreferredIosIdleSessionType(),
+            );
           }
         }
 
@@ -2249,6 +2287,7 @@ export class ConversationOrchestrator {
                   personaId: this.persona.id,
                   speed: clauseSpeed,
                   emotion: this.activeEmotion,
+                  audioOutputRoute: this.settings.iosAudioOutputRoute ?? 'speaker',
                   signal,
                 },
                 {
@@ -2923,6 +2962,7 @@ export class ConversationOrchestrator {
               personaId: this.persona.id,
               speed,
               emotion: this.activeEmotion,
+              audioOutputRoute: this.settings.iosAudioOutputRoute ?? 'speaker',
               signal: abortController.signal,
             },
             {
@@ -3076,6 +3116,7 @@ export class ConversationOrchestrator {
               personaId: this.persona.id,
               speed,
               emotion: this.activeEmotion,
+              audioOutputRoute: this.settings.iosAudioOutputRoute ?? 'speaker',
               signal: abortController.signal,
             },
             {

@@ -93,6 +93,7 @@ import {
 } from '../PlatformProfile';
 import { evaluateMobileCompatibility } from '../HardwareDiagnostics';
 import {
+  getPlaybackAudioSessionTypeForIosRoute,
   selectWebSpeechVoice,
   splitTextForWebSpeech,
 } from '../../providers/tts/WebSpeechTTSProvider';
@@ -5459,5 +5460,137 @@ describe('iOS real-time streaming TTS and security audit hardening', () => {
     expect(sanitizedNote).not.toContain('[skill:');
     expect(sanitizedNote).not.toContain('<tool_call>');
     expect(sanitizedNote).toContain('Steady (100/100;');
+  });
+
+  it('switches iOS audio output route between speakerphone and earpiece and renders the iOS toggle button in CallControlBar', async () => {
+    expect(DEFAULT_SETTINGS.iosAudioOutputRoute).toBe('speaker');
+    expect(getPlaybackAudioSessionTypeForIosRoute('speaker')).toBe('playback');
+    expect(getPlaybackAudioSessionTypeForIosRoute('earpiece')).toBe('play-and-record');
+
+    // Desktop CallControlBar omits the iOS speaker/earpiece toggle
+    const desktopBarHtml = renderToStaticMarkup(
+      React.createElement(CallControlBar, {
+        state: 'LISTENING',
+        callActive: true,
+        isMuted: false,
+        micLevel: 0,
+        inputMode: 'vad',
+        showAudioOutputToggle: false,
+        pttPressed: false,
+        webcamEnabled: false,
+        settingsOpen: false,
+        telemetry: { turnId: 1, bargeInCount: 0 },
+        fps: 60,
+        onToggleCall: () => {},
+        onToggleMute: () => {},
+        onToggleInputMode: () => {},
+        onPttDown: () => {},
+        onPttUp: () => {},
+        onToggleWebcam: () => {},
+        onToggleSettings: () => {},
+      }),
+    );
+    expect(desktopBarHtml).not.toContain('dock-audio-route-btn');
+
+    // iOS CallControlBar renders Speakerphone active state and Earpiece state cleanly
+    const iosSpeakerHtml = renderToStaticMarkup(
+      React.createElement(CallControlBar, {
+        state: 'LISTENING',
+        callActive: true,
+        isMuted: false,
+        micLevel: 0,
+        inputMode: 'ptt',
+        showAudioOutputToggle: true,
+        audioOutputRoute: 'speaker',
+        pttPressed: false,
+        webcamEnabled: false,
+        settingsOpen: false,
+        telemetry: { turnId: 1, bargeInCount: 0 },
+        fps: 60,
+        onToggleCall: () => {},
+        onToggleMute: () => {},
+        onToggleInputMode: () => {},
+        onToggleAudioOutputRoute: () => {},
+        onPttDown: () => {},
+        onPttUp: () => {},
+        onToggleWebcam: () => {},
+        onToggleSettings: () => {},
+      }),
+    );
+    expect(iosSpeakerHtml).toContain('dock-audio-route-btn is-speaker active');
+    expect(iosSpeakerHtml).toContain('Audio output: Speakerphone. Switch to earpiece');
+    expect(iosSpeakerHtml).toContain('has-audio-route-btn');
+    expect(iosSpeakerHtml).toContain('Speaker');
+
+    const iosEarpieceHtml = renderToStaticMarkup(
+      React.createElement(CallControlBar, {
+        state: 'LISTENING',
+        callActive: true,
+        isMuted: false,
+        micLevel: 0,
+        inputMode: 'ptt',
+        showAudioOutputToggle: true,
+        audioOutputRoute: 'earpiece',
+        pttPressed: false,
+        webcamEnabled: false,
+        settingsOpen: false,
+        telemetry: { turnId: 1, bargeInCount: 0 },
+        fps: 60,
+        onToggleCall: () => {},
+        onToggleMute: () => {},
+        onToggleInputMode: () => {},
+        onToggleAudioOutputRoute: () => {},
+        onPttDown: () => {},
+        onPttUp: () => {},
+        onToggleWebcam: () => {},
+        onToggleSettings: () => {},
+      }),
+    );
+    expect(iosEarpieceHtml).toContain('dock-audio-route-btn is-earpiece');
+    expect(iosEarpieceHtml).toContain('Audio output: Earpiece. Switch to speakerphone');
+    expect(iosEarpieceHtml).toContain('Earpiece');
+
+    // Verify Orchestrator switches navigator.audioSession.type cleanly on iOS
+    const prevNav = globalThis.navigator;
+    const sessionHistory: string[] = [];
+    const sessionObj = {
+      _type: 'auto',
+      get type() {
+        return this._type;
+      },
+      set type(val: string) {
+        this._type = val;
+        sessionHistory.push(val);
+      },
+    };
+    Object.defineProperty(globalThis, 'navigator', {
+      configurable: true,
+      value: {
+        userAgent:
+          'Mozilla/5.0 (iPhone; CPU iPhone OS 18_3 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) CriOS/135.0.0.0 Mobile/15E148 Safari/604.1',
+        platform: 'iPhone',
+        maxTouchPoints: 5,
+        audioSession: sessionObj,
+      },
+    });
+    try {
+      const orch = new ConversationOrchestrator({
+        ...DEFAULT_SETTINGS,
+        iosAudioOutputRoute: 'speaker',
+      });
+      await orch.setIosAudioOutputRoute('earpiece');
+      expect(sessionObj.type).toBe('play-and-record');
+
+      await orch.setIosAudioOutputRoute('speaker');
+      // Switching back from earpiece to speaker kicks 'auto' -> 'playback' for CoreAudio
+      expect(sessionHistory.slice(-2)).toEqual(['auto', 'playback']);
+      expect(sessionObj.type).toBe('playback');
+      await orch.dispose();
+    } finally {
+      Object.defineProperty(globalThis, 'navigator', {
+        configurable: true,
+        value: prevNav,
+      });
+    }
   });
 });

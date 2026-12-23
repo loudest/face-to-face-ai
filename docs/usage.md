@@ -54,6 +54,7 @@ On page load, Face to Face displays the portrait **Avatar Selection Lobby**. Tap
 - **Hands-Free VAD (default):** Speak naturally whenever the top-left HUD shows `Listening`. Silero VAD detects speech start and end automatically.
 - **Mid-Sentence Barge-In:** Start talking while Sarah or Mark is speaking or thinking. Audio fades out cleanly in ~20 ms, in-flight LLM and TTS generation cancels, the interrupted turn is labeled `Interrupted` in the transcript, and listening resumes immediately.
 - **Push-to-Talk / Input Mode & Mute:** Use the consolidated **Voice / Input** pill in the bottom dock: tap the microphone half to mute or unmute audio capture, and tap the mode half (`VAD`, `Push-to-Talk`, `Web Speech Live`, or `Text`) to switch input modes.
+- **iOS Speakerphone / Earpiece Toggle:** On iPhone and iPad, a dedicated **Speaker / Earpiece** icon button appears in the bottom call dock right between the Voice/Input pill and the Camera button, letting you switch hardware audio output between loudspeaker (`playback`) and phone earpiece (`play-and-record`) at any time during a call.
 
 ## 5. Live Transcript and Typed Prompts
 

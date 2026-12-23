@@ -2,6 +2,7 @@ import React from 'react';
 import {
   Camera,
   CameraOff,
+  Ear,
   Hand,
   Loader2,
   MessageSquare,
@@ -12,9 +13,11 @@ import {
   Radio,
   Settings,
   ShieldCheck,
+  Volume2,
 } from 'lucide-react';
 import type {
   ConversationState,
+  IosAudioOutputRoute,
   TurnTelemetry,
   VoiceInputMode,
 } from '../core/types';
@@ -29,6 +32,8 @@ interface CallControlBarProps {
   vadDisabledOnDevice?: boolean;
   webSpeechCaptureActive?: boolean;
   startCallDisabled?: boolean;
+  showAudioOutputToggle?: boolean;
+  audioOutputRoute?: IosAudioOutputRoute;
   pttPressed: boolean;
   webcamEnabled: boolean;
   settingsOpen: boolean;
@@ -37,6 +42,7 @@ interface CallControlBarProps {
   onToggleCall: () => void;
   onToggleMute: () => void;
   onToggleInputMode: () => void;
+  onToggleAudioOutputRoute?: () => void;
   onPttDown: () => void;
   onPttUp: () => void;
   onToggleWebcam: () => void;
@@ -53,6 +59,8 @@ export const CallControlBar: React.FC<CallControlBarProps> = ({
   vadDisabledOnDevice = false,
   webSpeechCaptureActive = false,
   startCallDisabled = false,
+  showAudioOutputToggle = false,
+  audioOutputRoute = 'speaker',
   pttPressed,
   webcamEnabled,
   settingsOpen,
@@ -61,6 +69,7 @@ export const CallControlBar: React.FC<CallControlBarProps> = ({
   onToggleCall,
   onToggleMute,
   onToggleInputMode,
+  onToggleAudioOutputRoute,
   onPttDown,
   onPttUp,
   onToggleWebcam,
@@ -72,7 +81,9 @@ export const CallControlBar: React.FC<CallControlBarProps> = ({
   return (
     <div className="call-dock-wrap">
       <nav className="call-dock" aria-label="Call controls">
-        <div className="call-dock-actions">
+        <div
+          className={`call-dock-actions ${showAudioOutputToggle ? 'has-audio-route-btn' : ''}`}
+        >
           <button
             type="button"
             className={`call-primary-btn ${callActive && !isLoadingModels ? 'end' : 'start'}`}
@@ -177,6 +188,29 @@ export const CallControlBar: React.FC<CallControlBarProps> = ({
 
           <div className="dock-divider" />
 
+          {showAudioOutputToggle && (
+            <button
+              type="button"
+              className={`dock-icon-btn dock-audio-route-btn ${
+                audioOutputRoute === 'speaker' ? 'is-speaker active' : 'is-earpiece'
+              }`}
+              onClick={onToggleAudioOutputRoute}
+              aria-pressed={audioOutputRoute === 'speaker'}
+              aria-label={
+                audioOutputRoute === 'speaker'
+                  ? 'Audio output: Speakerphone. Switch to earpiece'
+                  : 'Audio output: Earpiece. Switch to speakerphone'
+              }
+              title={
+                audioOutputRoute === 'speaker'
+                  ? 'Speakerphone active (tap to switch to earpiece)'
+                  : 'Earpiece active (tap to switch to speakerphone)'
+              }
+            >
+              {audioOutputRoute === 'speaker' ? <Volume2 size={18} /> : <Ear size={18} />}
+            </button>
+          )}
+
           <button
             type="button"
             className={`dock-icon-btn ${webcamEnabled ? 'active' : ''}`}
@@ -234,6 +268,15 @@ export const CallControlBar: React.FC<CallControlBarProps> = ({
           <span className="telemetry-item">
             <strong>{fps}</strong> FPS
           </span>
+          {showAudioOutputToggle && (
+            <span
+              className={`telemetry-item dock-audio-route-meta ${
+                audioOutputRoute === 'earpiece' ? 'is-earpiece' : 'is-speaker'
+              }`}
+            >
+              <strong>{audioOutputRoute === 'speaker' ? 'Speaker' : 'Earpiece'}</strong>
+            </span>
+          )}
           {telemetry.bargeInCount > 0 && (
             <span className="telemetry-item" style={{ color: '#fda4af' }}>
               Interrupts <strong>{telemetry.bargeInCount}</strong>
